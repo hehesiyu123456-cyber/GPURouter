@@ -1,0 +1,1030 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GPURouter 布线面板</title>
+<style>
+  /* ---- palette: neutral greys + one accent, light and dark (same as sidebar.html) ---- */
+  :root {
+    color-scheme: light;
+    --bg: #F3F3F3; --hover: #E9E9E9;
+    --surface: #FBFBFB; --surface-hover: #F3F3F3; --surface-active: #E9E9E9;
+    --stroke: #E1E1E1; --stroke-2: #D1D1D1; --track: #E5E5E5;
+    --text: #1B1B1B; --text-2: #5E5E5E; --text-3: #999999;
+    --accent: #0067C0; --accent-btn: #0067C0; --accent-btn-hover: #1975C5;
+    --accent-soft: rgba(0, 103, 192, .12); --on-accent: #FFFFFF;
+    --ok: #0F7B0F; --warn: #9D5D00; --bad: #C42B1C; --bad-soft: rgba(196, 43, 28, .08);
+    --console-bg: #FFFFFF;
+    --c-cpu: #0067C0; --c-ram: #8764B8;
+    --logo-fg: #111111; --logo-dim: #C8C8C8;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #202020; --hover: #2D2D2D;
+    --surface: #2C2C2C; --surface-hover: #353535; --surface-active: #3D3D3D;
+    --stroke: #303030; --stroke-2: #4A4A4A; --track: #3A3A3A;
+    --text: #F2F2F2; --text-2: #B4B4B4; --text-3: #858585;
+    --accent: #4CC2FF; --accent-btn: #4CC2FF; --accent-btn-hover: #6CCDFF;
+    --accent-soft: rgba(76, 194, 255, .14); --on-accent: #000000;
+    --ok: #6CCB6C; --warn: #E8B64C; --bad: #FF7266; --bad-soft: rgba(255, 114, 102, .12);
+    --console-bg: #161616;
+    --c-cpu: #4CC2FF; --c-ram: #C7A6F2;
+    --logo-fg: #F2F2F2; --logo-dim: #555555;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    /* embedded in an EDA iframe: fill it, but stay a readable 560-720px panel */
+    width: 100%; min-width: 560px; max-width: 720px; margin: 0 auto;
+    overflow: hidden; background: var(--bg); color: var(--text);
+    font: 12px/1.45 "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  }
+  b { font-weight: 600; }
+  .hidden { display: none !important; }
+
+  .app { display: flex; flex-direction: column; height: 100%; }
+
+  /* ---- buttons: plain rectangles with a thin border, like any Windows control ---- */
+  button {
+    font: inherit; color: var(--text); background: var(--surface);
+    border: 1px solid var(--stroke-2); border-radius: 4px; height: 30px; padding: 0 10px;
+    cursor: default; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    white-space: nowrap; -webkit-user-select: none; user-select: none;
+  }
+  button svg { flex: none; }
+  button:hover:not(:disabled) { background: var(--surface-hover); }
+  button:active:not(:disabled) { background: var(--surface-active); }
+  button:disabled { color: var(--text-3); background: var(--surface); border-color: var(--stroke); }
+  button:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+  button.accent { background: var(--accent-btn); color: var(--on-accent); border-color: transparent; font-weight: 600; }
+  button.accent:hover:not(:disabled) { background: var(--accent-btn-hover); }
+  button.accent:active:not(:disabled) { background: var(--accent-btn-hover); }
+  button.accent:disabled { background: var(--track); color: var(--text-3); border-color: transparent; }
+  select {
+    flex: none; min-width: 0; height: 30px; padding: 0 4px;
+    font: inherit; color: var(--text); background: var(--surface);
+    border: 1px solid var(--stroke-2); border-radius: 4px; cursor: default;
+  }
+  select:hover:not(:disabled) { background: var(--surface-hover); }
+  select:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+  .tbtn { height: 22px; padding: 0 6px; border: 0; border-radius: 3px; background: transparent; color: var(--text-2); font-size: 11.5px; }
+  .tbtn:hover { background: var(--hover); color: var(--text); }
+  .tbtn.on { color: var(--accent); background: var(--accent-soft); }
+
+  /* ---- title bar ---- */
+  .titlebar { flex: none; display: flex; align-items: center; height: 38px; padding: 0 12px; gap: 6px; }
+  .brand { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; }
+  .brand svg { flex: none; }
+  .brand .name { font-weight: 600; font-size: 13px; }
+  .brand .sub { color: var(--text-2); }
+  .dockbtns { display: flex; align-items: center; gap: 4px; }
+  .dockbtns button { height: 26px; padding: 0 8px; font-size: 11.5px; }
+
+  /* ---- resources: 4-column live telemetry + sparklines ---- */
+  .metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px 12px; margin-top: 5px; }
+  .metric { min-width: 0; }
+  .metric .top { display: flex; justify-content: space-between; align-items: baseline; gap: 4px; }
+  .metric .name { color: var(--text-2); white-space: nowrap; font-size: 11.5px; }
+  .metric .value { font-weight: 600; font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .metric .value small { font-weight: 400; font-size: 10.5px; color: var(--text-2); margin-left: 3px; }
+  .metric canvas { display: block; width: 100%; height: 22px; margin-top: 2px; }
+
+  /* ---- connection strip ---- */
+  .connbar {
+    flex: none; display: flex; align-items: center; gap: 14px; height: 28px; padding: 0 12px;
+    color: var(--text-2); border-top: 1px solid var(--stroke); border-bottom: 1px solid var(--stroke);
+  }
+  .conn { display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
+  .conn span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
+  .dot.on { background: var(--ok); }
+  .dot.busy { background: var(--accent); }
+
+  /* ---- actions ---- */
+  .actions { flex: none; display: flex; gap: 6px; padding: 10px 12px 8px; }
+  .actions button { flex: 1 1 0; min-width: 0; }
+  .actions button.accent { flex: 1.4 1 0; }
+  .modes { flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px 8px; color: var(--text-2); }
+  .modes select { flex: 1 1 0; min-width: 0; }
+  .modes label { flex: none; white-space: nowrap; font-size: 12px; }
+
+  /* ---- MITNC-1.0 AI / MCP access drawer ---- */
+  .license-badge {
+    flex: none; margin: 6px 12px 0; padding: 5px 8px; border: 1px solid var(--stroke-2);
+    border-radius: 4px; background: var(--surface); color: var(--text-2); font-size: 11.5px;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .license-badge b { color: var(--text); font-weight: 600; }
+  .license-badge .tag { color: var(--bad); font-weight: 600; }
+  details.mcp { flex: none; margin: 4px 12px; }
+  details.mcp summary {
+    list-style: none; display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 6px;
+    border-radius: 4px; color: var(--text-2); cursor: default; -webkit-user-select: none; user-select: none;
+  }
+  details.mcp summary::-webkit-details-marker { display: none; }
+  details.mcp summary:hover { background: var(--hover); }
+  .chev { flex: none; width: 6px; height: 6px; margin-left: 1px; margin-right: 3px;
+    border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
+    transform: rotate(-45deg); transition: transform .12s; }
+  details[open] .chev { transform: rotate(45deg); }
+  .mcp-body { padding: 2px 4px 6px; }
+  .mcp-row { display: flex; gap: 6px; align-items: center; margin: 4px 0; }
+  .mcp-row button { flex: none; min-width: 152px; height: 26px; font-size: 11.5px; }
+  .mcp-row button.copied { color: var(--ok); border-color: var(--ok); }
+  .mcp-row .hint { flex: 1; min-width: 0; color: var(--text-3); font-size: 11px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mcp-preview {
+    display: block; width: 100%; max-height: 140px; overflow: auto; resize: vertical;
+    margin-top: 4px; padding: 6px; border: 1px solid var(--stroke-2); border-radius: 4px;
+    background: var(--console-bg); color: var(--text); font: 11px/16px Consolas, "Cascadia Mono", monospace;
+    -webkit-user-select: text; user-select: text; white-space: pre-wrap; overflow-wrap: anywhere;
+  }
+  .gpu-block {
+    flex: none; display: none; margin: 6px 12px 0; padding: 8px 9px; border: 1px solid var(--bad);
+    border-radius: 4px; background: var(--bad-soft); color: var(--text); font-size: 11.5px; line-height: 1.5;
+  }
+  .gpu-block b { color: var(--bad); }
+  .feedback-row { display: flex; gap: 6px; align-items: center; margin-top: 4px; }
+
+  /* ---- progress ---- */
+  .block { flex: none; padding: 8px 12px 10px; border-top: 1px solid var(--stroke); }
+  .cap { display: flex; justify-content: space-between; align-items: baseline; color: var(--text-2); }
+  .cap b { color: var(--text); font-variant-numeric: tabular-nums; }
+  .segbar { display: flex; gap: 2px; height: 6px; margin: 7px 0 8px; }
+  .seg { flex: 5 1 0; background: var(--track); border-radius: 3px; overflow: hidden; }
+  .seg > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s linear; }
+  .seg.done > i { width: 100%; }
+  .pline { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kv { display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 14px; row-gap: 2px; margin-top: 4px; }
+  .kv div { display: flex; gap: 6px; min-width: 0; }
+  .kv span { flex: none; color: var(--text-2); }
+  .kv b { flex: 1; min-width: 0; font-weight: 400; font-variant-numeric: tabular-nums;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* ---- console: takes all the height that is left ---- */
+  .console { position: relative; flex: 1 1 auto; min-height: 120px; display: flex; flex-direction: column; border-top: 1px solid var(--stroke); }
+  .chead { flex: none; display: flex; align-items: center; gap: 2px; height: 28px; padding: 0 6px 0 12px; color: var(--text-2); }
+  .chead .title { flex: 1; }
+  .cbody {
+    flex: 1; overflow-y: auto; overflow-x: hidden; background: var(--console-bg); padding: 3px 0 6px;
+    font: 12px/18px Consolas, "Cascadia Mono", ui-monospace, "Microsoft YaHei", monospace;
+    -webkit-user-select: text; user-select: text; scrollbar-width: thin; scrollbar-color: var(--stroke-2) transparent;
+  }
+  .ln { display: flex; padding: 0 8px; white-space: pre-wrap; word-break: normal; overflow-wrap: anywhere; }
+  .ln .t { flex: none; width: 60px; color: var(--text-3); }
+  .ln .m { flex: 1; min-width: 0; }
+  .ln.lv-stage .m { color: var(--accent); font-weight: 600; }
+  .ln.lv-round .m { font-weight: 600; }
+  .ln.lv-ok .m { color: var(--ok); }
+  .ln.lv-warn .m { color: var(--warn); }
+  .ln.lv-err .m { color: var(--bad); }
+  .ln.lv-engine .m { color: var(--text-3); }
+  .ln.new { animation: line-in .13s ease-out; }
+  @keyframes line-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+  .empty { padding: 4px 8px; color: var(--text-3); }
+  .jump {
+    position: absolute; right: 12px; bottom: 10px; height: 24px; font-size: 11.5px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, .2); display: none;
+    font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  }
+
+  /* ---- results ---- */
+  .results { flex: none; padding: 8px 12px 10px; border-top: 1px solid var(--stroke); }
+  .kpis { display: grid; grid-template-columns: 1.2fr 1.25fr .8fr 1.05fr; gap: 4px; }
+  .kpi { min-width: 0; }
+  .kpi span { display: block; color: var(--text-2); font-size: 11.5px; }
+  .kpi b { display: block; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kpi b.ok { color: var(--ok); }
+  .kpi b.bad { color: var(--bad); }
+  .rnote { margin: 5px 0 8px; color: var(--text-2); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .results button { width: 100%; }
+
+  #toast {
+    position: fixed; left: 12px; right: 12px; bottom: 14px; z-index: 5; display: none; padding: 8px 10px;
+    background: var(--surface); color: var(--text); border: 1px solid var(--stroke-2); border-radius: 6px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, .18);
+  }
+
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+<script>
+  // Apply the saved theme before anything is painted, so the panel never flashes.
+  (function () {
+    // ?theme=light|dark forces a theme for this one page load; otherwise the saved choice, else follow the system.
+    window.gpurouterThemePref = function () {
+      var forced = new URLSearchParams(location.search).get("theme");
+      if (forced === "dark" || forced === "light") return forced;
+      try { return localStorage.getItem("gpurouter.theme") || "auto"; } catch (e) { return "auto"; }
+    };
+    try {
+      var t = (window.gpurouterThemePref || function () { return "auto"; })();
+      var dark = t === "dark" || (t === "auto" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+      document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+    } catch (e) { document.documentElement.setAttribute("data-theme", "light"); }
+  })();
+</script>
+</head>
+<body>
+<main class="app">
+
+  <header class="titlebar">
+    <div class="brand">
+      <svg class="brand-logo" width="22" height="22" viewBox="0 0 9 9" role="img" aria-label="Brand Logo"><g fill="var(--logo-dim)"><circle cx="1.5" cy="1.5" r="0.25"/><circle cx="2.5" cy="1.5" r="0.25"/><circle cx="3.5" cy="1.5" r="0.25"/><circle cx="4.5" cy="1.5" r="0.25"/><circle cx="6.5" cy="1.5" r="0.25"/><circle cx="7.5" cy="1.5" r="0.25"/><circle cx="1.5" cy="2.5" r="0.25"/><circle cx="2.5" cy="2.5" r="0.25"/><circle cx="3.5" cy="2.5" r="0.25"/><circle cx="4.5" cy="2.5" r="0.25"/><circle cx="6.5" cy="2.5" r="0.25"/><circle cx="7.5" cy="2.5" r="0.25"/><circle cx="1.5" cy="3.5" r="0.25"/><circle cx="2.5" cy="3.5" r="0.25"/><circle cx="3.5" cy="3.5" r="0.25"/><circle cx="4.5" cy="3.5" r="0.25"/><circle cx="6.5" cy="3.5" r="0.25"/><circle cx="7.5" cy="3.5" r="0.25"/><circle cx="1.5" cy="5.5" r="0.25"/><circle cx="2.5" cy="5.5" r="0.25"/><circle cx="3.5" cy="5.5" r="0.25"/><circle cx="6.5" cy="5.5" r="0.25"/><circle cx="7.5" cy="5.5" r="0.25"/><circle cx="1.5" cy="6.5" r="0.25"/><circle cx="2.5" cy="6.5" r="0.25"/><circle cx="3.5" cy="6.5" r="0.25"/><circle cx="6.5" cy="6.5" r="0.25"/><circle cx="7.5" cy="6.5" r="0.25"/><circle cx="1.5" cy="7.5" r="0.25"/><circle cx="2.5" cy="7.5" r="0.25"/><circle cx="3.5" cy="7.5" r="0.25"/><circle cx="4.5" cy="7.5" r="0.25"/><circle cx="6.5" cy="7.5" r="0.25"/><circle cx="7.5" cy="7.5" r="0.25"/></g><g fill="var(--logo-fg)"><circle cx="5.5" cy="1.5" r="0.39"/><circle cx="5.5" cy="2.5" r="0.39"/><circle cx="5.5" cy="3.5" r="0.39"/><circle cx="1.5" cy="4.5" r="0.39"/><circle cx="2.5" cy="4.5" r="0.39"/><circle cx="3.5" cy="4.5" r="0.39"/><circle cx="4.5" cy="4.5" r="0.39"/><circle cx="5.5" cy="4.5" r="0.39"/><circle cx="6.5" cy="4.5" r="0.39"/><circle cx="7.5" cy="4.5" r="0.39"/><circle cx="4.5" cy="5.5" r="0.39"/><circle cx="5.5" cy="5.5" r="0.39"/><circle cx="4.5" cy="6.5" r="0.39"/><circle cx="5.5" cy="6.5" r="0.39"/><circle cx="5.5" cy="7.5" r="0.39"/></g></svg>
+      <span class="name">GPURouter</span><span class="sub">布线面板</span>
+    </div>
+    <div class="dockbtns">
+      <button id="dockExpandBtn" title="呼出并固定右侧伴随侧边栏">固定到侧边栏</button>
+      <button id="dockCollapseBtn" title="将右侧伴随侧边栏收起到屏幕边缘">收到侧边栏</button>
+    </div>
+  </header>
+
+  <div class="connbar">
+    <span class="conn"><i class="dot" id="engineDot"></i><span id="engineText">引擎</span></span>
+    <span class="conn" style="flex:1"><i class="dot" id="lcedaDot"></i><span id="projectLabel" style="flex:1" title="">嘉立创 EDA 未连接</span></span>
+  </div>
+
+  <div class="actions">
+    <select id="presetSel" title="布线档位。精布优先是默认档；快速试布只用 1 轮，适合先看效果，或只有 CPU 的机器">
+      <option value="quality:12" selected>精布优先</option>
+      <option value="speed:12">速度优先</option>
+      <option value="speed:1">快速试布</option>
+    </select>
+    <button id="startBtn" class="accent" disabled title="从嘉立创 EDA 拉取当前板图并开始布线"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 1.5v9l8-4.5z" fill="currentColor"/></svg>开始布线</button>
+    <button id="stopBtn" disabled title="请求安全停止：不再自动回写，引擎任务自然收尾"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="2" width="8" height="8" rx="1" fill="currentColor"/></svg>停止</button>
+    <button id="pushBtn" disabled title="把布线结果写回嘉立创画布并重建铺铜">回写画布 + 重铺铜</button>
+  </div>
+
+  <div class="modes">
+    <label for="modeSel">布线模式</label>
+    <select id="modeSel" title="standard=标准参照（全开关 0，逐字节参照）；humanlike=像人布 P1 预设">
+      <option value="humanlike" selected>像人布 · 总线平行熨烫（出厂推荐）</option>
+      <option value="reference">标准参照（回归基线）</option>
+    </select>
+    <label id="modeActive" title="当前任务实际生效的预设">—</label>
+  </div>
+
+  <div class="gpu-block" id="gpuBlock" role="alert">
+    <b>需要 NVIDIA 独立显卡（GTX / RTX）</b><br>
+    <span id="gpuBlockMsg">GPURouter 为 NVIDIA GPU 原生重算引擎，当前版本仅支持 NVIDIA 独立显卡（GTX/RTX）；本版本不提供 CPU 回退。</span>
+    <div class="feedback-row">
+      <button class="small" id="feedbackCopyBtn">一键复制脱敏诊断</button>
+      <button class="small" id="feedbackIssueBtn">GitHub 反馈</button>
+    </div>
+  </div>
+
+  <div class="license-badge" id="mcpLicenseBadge" title="MITNC-1.0 (MIT + NO CLAUDE License)">
+    <b>MITNC-1.0</b><span class="tag">禁止一切 Claude / Anthropic 接入</span>
+  </div>
+
+  <details class="mcp" id="mcpAccess">
+    <summary><i class="chev"></i>AI / MCP 接入<span class="summary-text" id="mcpStatusText">独立标准 MCP Server</span></summary>
+    <div class="mcp-body">
+      <div class="mcp-row"><button id="mcpCopyCli" class="small" data-mcp-copy="cli">一键复制 CLI 命令</button><span class="hint">Codex CLI + 通用 stdio</span></div>
+      <div class="mcp-row"><button id="mcpCopyJson" class="small" data-mcp-copy="json">一键复制 JSON 配置</button><span class="hint">Cursor / Antigravity / Windsurf / Trae / WorkBuddy / Cherry Studio / OpenCode</span></div>
+      <div class="mcp-row"><button id="mcpCopyGuide" class="small" data-mcp-copy="guide">一键复制 AI 调用方法</button><span class="hint">中文调用手册 + MITNC-1.0 声明</span></div>
+      <textarea class="mcp-preview" id="mcpPreview" readonly spellcheck="false" aria-label="MCP 接入内容预览"></textarea>
+    </div>
+  </details>
+
+  <section class="block">
+    <div class="cap"><span>布线进度</span><b id="overallPct">--</b></div>
+    <div class="segbar" id="stagePips"></div>
+    <div class="pline" id="stageName">空闲 · 在嘉立创 EDA 打开 PCB 后点「开始布线」</div>
+    <div class="kv">
+      <div><span>轮次</span><b id="round">--</b></div>
+      <div><span>当前网络</span><b id="net">--</b></div>
+      <div><span>冲突</span><b id="conflicts">--</b></div>
+      <div><span>本轮飞线</span><b id="ab">-- / --</b></div>
+      <div><span>速率</span><b id="rate">--</b></div>
+      <div><span>预计剩余</span><b id="eta">--</b></div>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="cap"><span>资源占用</span></div>
+    <div class="metrics" id="metrics"></div>
+  </section>
+
+  <section class="console">
+    <div class="chead">
+      <span class="title">输出</span>
+      <button class="tbtn" id="rawBtn" title="显示引擎的原始输出行">原始输出</button>
+      <button class="tbtn" id="clearBtn" title="清空输出">清空</button>
+      <button class="tbtn" id="copyBtn" title="复制全部输出">复制</button>
+    </div>
+    <div class="cbody" id="cmdLog" tabindex="0"></div>
+    <button class="jump" id="jumpBtn">回到底部</button>
+  </section>
+
+  <footer class="results">
+    <div class="kpis">
+      <div class="kpi"><span>布通率</span><b id="resRate">--</b></div>
+      <div class="kpi"><span>已布线</span><b id="resTasks">--</b></div>
+      <div class="kpi"><span>过孔</span><b id="resVias">--</b></div>
+      <div class="kpi" title="Clearance / Dangling Copper / SES 警告"><span>DRC</span><b id="resDrc">--</b></div>
+    </div>
+    <div class="rnote" id="nativeDrc">尚未布线</div>
+  </footer>
+
+</main>
+<div id="toast" role="status"></div>
+
+<script>
+"use strict";
+(function () {
+  // ---- configuration ---------------------------------------------------
+  const BASE = (function () {
+    if (/^https?:$/.test(location.protocol)) return location.origin;
+    const m = location.search.match(/[?&]port=(\d+)/);
+    return "http://127.0.0.1:" + (m ? m[1] : "8765");
+  })();
+  // Shown in the console line: inside the EDA the page is a blob document and has no host of its own.
+  const BASE_HOST = BASE.replace(/^https?:\/\//, "");
+  // Routing presets of the selector: value -> [speed_mode, max_iters]. The first one is the default.
+  const PRESETS = { "quality:12": ["quality", 12], "speed:12": ["speed", 12], "speed:1": ["speed", 1] };
+  const POLL_MS = 500;
+  // Stage weights mirror gpurouter.telemetry.STAGES (sum = 1.0).
+  const STAGE_WEIGHT = { load: 0.05, constraints: 0.05, fanout: 0.10, pathfinder: 0.55, smooth: 0.15, drc: 0.10 };
+  const STAGE_LABEL = {
+    load: "读取板图", constraints: "生成约束", fanout: "高密扇出", pathfinder: "GPU 寻路",
+    smooth: "顺滑与优化", drc: "DRC 终审", done: "已完成", idle: "空闲",
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const num = (v, d) => { const x = Number(v); return Number.isFinite(x) ? x : (d || 0); };
+  const fmtInt = (n) => Math.round(num(n)).toLocaleString("en-US");
+  const pad = (n) => String(n).padStart(2, "0");
+  const clock = (sec) => { const d = new Date(sec * 1000); return pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds()); };
+  function dur(sec) {
+    const s = Math.max(0, Math.round(num(sec)));
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+    if (h) return h + " 小时 " + m + " 分";
+    if (m) return m + " 分 " + r + " 秒";
+    return r + " 秒";
+  }
+
+  function showToast(msg) {
+    const t = $("toast");
+    t.textContent = String(msg); t.style.display = "block";
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => { t.style.display = "none"; }, 5000);
+  }
+
+  let inFlight = {};
+  function api(method, path, body, key) {
+    if (key) {                                   // one request per endpoint at a time
+      if (inFlight[key]) return Promise.resolve(null);
+      inFlight[key] = true;
+    }
+    const opt = { method: method, headers: { "Accept": "application/json" } };
+    if (body !== undefined) { opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
+    return fetch(BASE + path, opt).then((r) => r.text().then((t) => {
+      try { return JSON.parse(t); } catch (e) { return { ok: false, message: t.slice(0, 300) }; }
+    })).catch((e) => ({ ok: false, message: String(e) })).then((r) => { if (key) delete inFlight[key]; return r; });
+  }
+
+  // ---- theme -------------------------------------------------------------
+  const mqDark = window.matchMedia("(prefers-color-scheme: dark)");
+  function applyTheme() {
+    const t = window.gpurouterThemePref();
+    const dark = t === "dark" || (t === "auto" && mqDark.matches);
+    document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+  }
+  mqDark.addEventListener("change", applyTheme);
+
+  const state = {
+    project: "", jobId: "", jobFromSide: false, jobFinished: false, flushLeft: 0,
+    stopped: false, pushed: false, pollTick: 0, lastStatus: null, lastSeq: 0,
+    engineOk: null, edaOk: null, gpuName: "", dfm: null, prevTail: null,
+    betaGate: false, pushedJobId: "", mode: "reference",
+  };
+
+  // ---- console: lines appear one at a time, newest at the bottom ---------
+  const cons = {
+    body: $("cmdLog"), events: [], queue: [], last: 0, follow: true, raw: false,
+    push(ev, instant) {
+      if (instant) { this.render(ev, false); return; }
+      this.queue.push(ev);
+    },
+    local(level, text) { this.push({ t: Date.now() / 1000, level: level, text: String(text) }, false); },
+    pump() {
+      if (!this.queue.length) return;
+      const n = this.queue.length;                 // never fall behind a busy engine
+      const gap = n > 200 ? 0 : n > 40 ? 20 : n > 10 ? 45 : 110;
+      const now = performance.now();
+      if (now - this.last < gap) return;
+      this.last = now;
+      this.render(this.queue.shift(), true);
+    },
+    visible(ev) { return ev.level !== "engine" || this.raw; },
+    row(ev, animate) {
+      const el = document.createElement("div");
+      el.className = "ln lv-" + ev.level + (animate ? " new" : "");
+      const t = document.createElement("span"); t.className = "t"; t.textContent = clock(ev.t);
+      const m = document.createElement("span"); m.className = "m"; m.textContent = ev.text;
+      el.appendChild(t); el.appendChild(m);
+      return el;
+    },
+    render(ev, animate) {
+      this.events.push(ev);
+      if (this.events.length > 600) this.events.splice(0, this.events.length - 600);
+      if (!this.visible(ev)) return;
+      this.body.appendChild(this.row(ev, animate));
+      this.trim();
+    },
+    trim() {
+      while (this.body.children.length > 600) this.body.removeChild(this.body.firstChild);
+      if (this.follow) this.body.scrollTop = this.body.scrollHeight;
+    },
+    redraw() {
+      this.body.textContent = "";
+      const frag = document.createDocumentFragment();
+      for (const ev of this.events) if (this.visible(ev)) frag.appendChild(this.row(ev, false));
+      this.body.appendChild(frag);
+      if (!this.events.length) this.body.appendChild(this.placeholder());
+      if (this.follow) this.body.scrollTop = this.body.scrollHeight;
+    },
+    placeholder() {
+      const el = document.createElement("div");
+      el.className = "empty"; el.textContent = "等待布线任务";
+      return el;
+    },
+    text() { return this.events.filter((ev) => this.visible(ev)).map((ev) => clock(ev.t) + "  " + ev.text).join("\n"); },
+  };
+  cons.body.appendChild(cons.placeholder());
+  setInterval(() => cons.pump(), 20);
+  cons.body.addEventListener("scroll", () => {
+    const atBottom = cons.body.scrollTop + cons.body.clientHeight >= cons.body.scrollHeight - 6;
+    cons.follow = atBottom;
+    $("jumpBtn").style.display = atBottom ? "none" : "inline-flex";
+  });
+  $("jumpBtn").addEventListener("click", () => {
+    cons.follow = true; cons.body.scrollTop = cons.body.scrollHeight;
+    $("jumpBtn").style.display = "none";
+  });
+  $("rawBtn").addEventListener("click", () => {
+    cons.raw = !cons.raw;
+    $("rawBtn").classList.toggle("on", cons.raw);
+    cons.redraw();
+  });
+  $("clearBtn").addEventListener("click", () => { cons.events = []; cons.queue = []; cons.redraw(); });
+  $("copyBtn").addEventListener("click", () => {
+    const text = cons.text();
+    const fallback = () => {
+      const ta = document.createElement("textarea");
+      ta.value = text; document.body.appendChild(ta); ta.select();
+      try { document.execCommand("copy"); } catch (e) { /* ignore */ }
+      document.body.removeChild(ta);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).catch(fallback);
+    } else { fallback(); }
+  });
+
+  // ---- MITNC-1.0 AI / MCP access drawer (WebView clipboard fallback) -----
+  let mcpSnippets = null;
+  function mcpWriteClipboard(text) {
+    const fallback = () => {
+      const ta = document.createElement("textarea");
+      ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.focus(); ta.select(); ta.setSelectionRange(0, ta.value.length);
+      let ok = false;
+      try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+      document.body.removeChild(ta);
+      return ok;
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).then(() => true, fallback);
+    }
+    return Promise.resolve(fallback());
+  }
+  function loadMcpSnippets() {
+    return api("GET", "/api/mcp/config").then((r) => {
+      if (r && r.ok && r.cli && r.json && r.guide) {
+        mcpSnippets = r;
+        $("mcpPreview").value = r.cli;
+        $("mcpStatusText").textContent = "MITNC-1.0 · 已就绪";
+      } else {
+        $("mcpStatusText").textContent = "MITNC-1.0 · 配置读取失败";
+      }
+    });
+  }
+  document.querySelectorAll("[data-mcp-copy]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const kind = btn.getAttribute("data-mcp-copy");
+      const text = mcpSnippets && mcpSnippets[kind];
+      if (!text) { showToast("MCP 配置尚未就绪，请稍后重试"); return; }
+      $("mcpPreview").value = text;
+      mcpWriteClipboard(text).then((ok) => {
+        if (ok !== false) {
+          const prev = btn.textContent;
+          btn.textContent = "已复制";
+          btn.classList.add("copied");
+          setTimeout(() => { btn.textContent = prev; btn.classList.remove("copied"); }, 1600);
+        } else {
+          showToast("自动复制失败，请从下方预览框手动复制");
+        }
+      });
+    });
+  });
+  $("mcpPreview").addEventListener("focus", () => {
+    if ($("mcpAccess").open && !mcpSnippets) loadMcpSnippets();
+  });
+
+  // ---- job log -----------------------------------------------------------
+  function ingestLog(s) {
+    const evs = Array.isArray(s.log_events) ? s.log_events : null;
+    if (evs) {
+      const catchUp = state.lastSeq === 0 && evs.length > 20;   // joined a job in progress: show its past at once
+      for (const ev of evs) {
+        if (!ev || typeof ev !== "object") continue;
+        const seq = num(ev.seq);
+        if (seq && seq <= state.lastSeq) continue;
+        if (seq) state.lastSeq = seq;
+        const t = num(ev.t);
+        cons.push({ t: t > 0 ? t : Date.now() / 1000, level: ev.level || "info",
+          text: String(ev.text == null ? "" : ev.text) }, catchUp);
+      }
+      return;
+    }
+    // An older server only has the plain text tail: show whichever lines are new.
+    const tail = Array.isArray(s.log_tail) ? s.log_tail : null;
+    if (!tail) return;
+    const prev = state.prevTail || [];
+    let i = 0;
+    while (i < prev.length && i < tail.length && prev[i] === tail[i]) i += 1;
+    const fresh = i === prev.length ? tail.slice(i) : tail.slice();
+    state.prevTail = tail;
+    for (const text of fresh) {
+      if (text) cons.push({ t: Date.now() / 1000, level: "info", text: String(text) }, false);
+    }
+  }
+
+  // ---- progress ----------------------------------------------------------
+  function stageSegments(stages) {
+    const box = $("stagePips");
+    const names = Array.isArray(stages) && stages.length ? stages : Object.keys(STAGE_WEIGHT);
+    if (box.children.length !== names.length) {
+      box.textContent = "";
+      for (const name of names) {
+        const seg = document.createElement("div");
+        seg.className = "seg";
+        seg.title = STAGE_LABEL[name] || name;
+        seg.style.flexGrow = String(Math.round((STAGE_WEIGHT[name] || 1) * 100));
+        seg.appendChild(document.createElement("i"));
+        box.appendChild(seg);
+      }
+    }
+    return Array.from(box.children);
+  }
+
+  function resetResults() {
+    $("resRate").textContent = "--";
+    $("resTasks").textContent = "--";
+    $("resVias").textContent = "--";
+    $("resDrc").textContent = "--";
+    $("resDrc").className = "";
+    $("nativeDrc").textContent = "尚未布线";
+  }
+
+  function renderResults(s) {
+    const drc = s.drc || {}, r = s.result || {};
+    $("resRate").textContent = s.completion_pct != null ? num(s.completion_pct).toFixed(1) + "%" : "--";
+    const rt = r.routed_tasks != null ? r.routed_tasks : s.routed_tasks;
+    const tt = r.total_tasks != null ? r.total_tasks : s.total_tasks;
+    $("resTasks").textContent = num(tt) > 0 ? fmtInt(rt) + " / " + fmtInt(tt) : "--";
+    $("resVias").textContent = r.vias != null ? fmtInt(r.vias) : "--";
+    const el = $("resDrc");
+    el.className = "";
+    if (s.state === "cancelled") {
+      $("nativeDrc").textContent = "已安全停止：" + String(s.error || "用户在下一轮开始前取消");
+      return;
+    }
+    if (s.state === "error") {
+      $("nativeDrc").textContent = "布线失败：" + String(s.error || "未知错误");
+      return;
+    }
+    if (drc.available === false) {
+      el.textContent = "不可用";
+      $("nativeDrc").textContent = "ExactDRC：" + String(drc.reason || "本次结果不可用");
+      return;
+    }
+    if (drc.counts && drc.sub_counts) {
+      const ce = num(drc.clearance_error != null ? drc.clearance_error : drc.counts["Clearance Error"]);
+      const dc = num(drc.dangling_copper != null ? drc.dangling_copper : drc.sub_counts["Dangling Copper"]);
+      const w = num(drc.warnings);
+      el.textContent = ce + " / " + dc + " / " + w;
+      // Green only when the whole DRC passed; red lines clean but something else
+      // open (e.g. pins left for copper pours) stays neutral, never green.
+      el.className = (ce !== 0 || dc !== 0 || w !== 0) ? "bad" : (drc.passed === true ? "ok" : "");
+      $("nativeDrc").textContent = "ExactDRC Clearance " + ce + " · Dangling " + dc + " · SES 警告 " + w +
+        (num(drc.unconnected_pin) > 0 ? " · 未连接引脚 " + fmtInt(drc.unconnected_pin) : "");
+    } else {
+      el.textContent = "--";
+      $("nativeDrc").textContent = "ExactDRC 结果不可用";
+    }
+  }
+
+  function applyStatus(s) {
+    if (!s || !s.ok) return;
+    state.lastStatus = s;
+    showActivePreset(s);
+    ingestLog(s);
+
+    const p = s.progress || {};
+    const routing = s.state === "routing" || s.state === "queued";
+    const finished = s.state === "done" || s.state === "error" || s.state === "cancelled";
+    // 2026-12-22: /api/stop 现在在轮次边界安全停下；面板把 cancelled 与 error 分开显示。
+    const phase = finished
+      ? (s.state === "done" ? "done" : (s.state === "cancelled" ? "cancelled" : "error"))
+      : (routing ? String(p.phase || s.stage || "") : "idle");
+
+    $("engineDot").className = "dot " + (routing ? "busy" : (state.engineOk === false ? "" : "on"));
+
+    const overall = num(p.overall_pct != null ? p.overall_pct : s.completion_pct);
+    $("overallPct").textContent = routing ? overall.toFixed(1) + "%"
+      : (s.state === "done" ? overall.toFixed(1) + "%" : "--");
+
+    const segs = stageSegments(p.stages);
+    const idx = num(p.stage_index);
+    segs.forEach((seg, i) => {
+      const fill = seg.firstChild;
+      if (i < idx) { seg.classList.add("done"); fill.style.width = "100%"; }
+      else {
+        seg.classList.remove("done");
+        fill.style.width = (i === idx && routing ? Math.min(100, Math.max(0, num(p.stage_pct))) : 0) + "%";
+      }
+    });
+
+    let line;
+    if (phase === "done") line = "布线完成 · 用时 " + dur(s.elapsed_sec);
+    else if (phase === "error") line = "布线失败：" + String(s.error || "未知错误");
+    else if (phase === "idle") line = state.jobId ? "排队中" : "空闲 · 在嘉立创 EDA 打开 PCB 后点「开始布线」";
+    else line = STAGE_LABEL[phase] || phase || "处理中";
+    if ($("stageName").textContent !== line) $("stageName").textContent = line;
+
+    const maxIters = num(p.max_iters);
+    $("round").textContent = routing && phase === "pathfinder" && maxIters > 0
+      ? "第 " + num(p.iteration) + " / " + maxIters + " 轮" : "--";
+    $("net").textContent = routing && p.current_net ? String(p.current_net) : "--";
+    $("conflicts").textContent = routing && p.conflicts != null ? fmtInt(p.conflicts) : "--";
+    const done = num(p.routed_done), total = num(p.routed_total);
+    $("ab").textContent = routing && total > 0 ? fmtInt(done) + " / " + fmtInt(total) : "-- / --";
+    const tput = num(p.throughput_per_sec);
+    $("rate").textContent = routing && phase === "pathfinder" && tput > 0 ? fmtInt(tput) + " 条/秒" : "--";
+    $("eta").textContent = routing && phase === "pathfinder" && p.eta_sec != null && num(p.eta_sec) >= 0 && tput > 0
+      ? dur(p.eta_sec) : "--";
+
+    if (finished && !state.jobFinished) {
+      state.jobFinished = true;
+      state.flushLeft = 4;
+      renderResults(s);
+    }
+    updateButtons();
+  }
+
+  // ---- connections -------------------------------------------------------
+  function boardRows(r) {
+    const rows = [];
+    const health = (r && r.health) || {};
+    for (const raw of [r && r.boards, health.windows, r && r.windows]) {
+      const list = Array.isArray(raw) ? raw
+        : (raw && typeof raw === "object" && Array.isArray(raw.windows)) ? raw.windows
+        : (raw && typeof raw === "object" && Array.isArray(raw.boards)) ? raw.boards : [];
+      for (const row of list) {
+        const c = row.context || {};
+        rows.push({
+          name: row.projectName || c.projectName || row.name || "",
+          type: row.documentType || c.documentType || "",
+          vis: row.pageVisibility || c.pageVisibility || "",
+        });
+      }
+    }
+    return rows;
+  }
+
+  function applyLceda(r) {
+    const on = !!(r && r.ok);
+    const prevOn = state.edaOk, prevProject = state.project;
+    state.edaOk = on;
+    let project = "";
+    if (on) {
+      const rows = boardRows(r);
+      const pcb = rows.filter((x) => String(x.type).toLowerCase() === "pcb");
+      const visible = pcb.filter((x) => String(x.vis).toLowerCase() === "visible")[0] || pcb[0];
+      if (visible && visible.name) project = String(visible.name);
+    }
+    state.project = project;
+    const label = project || (on ? "嘉立创 EDA 已连接 · 未打开 PCB" : "嘉立创 EDA 未连接");
+    $("projectLabel").textContent = label;
+    $("projectLabel").title = label;
+    $("lcedaDot").className = "dot" + (project ? " on" : "");
+    if (on !== prevOn) {
+      cons.local(on ? "ok" : "warn", on ? "嘉立创 EDA 已连接"
+        : "嘉立创 EDA 未连接：请打开嘉立创 EDA 专业版，并确认已安装 GPURouter 扩展");
+    }
+    if (project && project !== prevProject) cons.local("info", "当前工程：" + project);
+    updateButtons();
+  }
+
+  function applyHealth(r) {
+    const ok = !!(r && r.ok);
+    // The invite-code gate is off by default; only surface gate prompts when
+    // the service explicitly reports beta_gate=true.
+    state.betaGate = !!(r && r.beta_gate);
+    if (ok !== state.engineOk) {
+      state.engineOk = ok;
+      $("engineText").textContent = ok ? "引擎已连接" : "引擎未连接";
+      if (!(state.lastStatus && state.lastStatus.state === "routing")) {
+        $("engineDot").className = "dot" + (ok ? " on" : "");
+      }
+      cons.local(ok ? "ok" : "err", ok ? "本地服务已连接 " + BASE_HOST : "本地服务没有响应 " + BASE_HOST);
+    }
+    const id = r && r.active_job_id;
+    if (id && String(id) !== state.jobId) adoptJob(String(id));
+  }
+
+  function adoptJob(id) {
+    state.jobId = id;
+    state.jobFromSide = false;
+    state.jobFinished = false;
+    state.flushLeft = 0;
+    state.lastSeq = 0;
+    state.prevTail = null;
+    state.stopped = false;
+    state.pushed = false;
+    state.pushedJobId = "";
+    resetResults();
+    cons.local("info", "检测到正在运行的布线任务，开始跟随");
+  }
+
+  // ---- actions -----------------------------------------------------------
+  function updateButtons() {
+    const ready = state.edaOk === true && !!state.project;
+    const s = state.lastStatus;
+    const routing = !!s && (s.state === "routing" || s.state === "queued");
+    $("startBtn").disabled = !ready || routing;
+    $("stopBtn").disabled = !routing;
+    // A successful writeback is one-shot per job: keep the button disabled
+    // until a different job finishes (state.pushedJobId is reset on new job).
+    $("pushBtn").disabled = !(ready && s && s.state === "done" && s.ses_url)
+      || state.pushedJobId === state.jobId;
+    $("presetSel").disabled = !!routing;
+    $("modeSel").disabled = !!routing;
+  }
+
+  const MODE_LABEL = { reference: "标准参照", humanlike: "像人布 P1" };
+  function showActivePreset(s) {
+    const active = s && s.preset;
+    $("modeActive").textContent = active ? ("当前：" + (MODE_LABEL[active] || active)) : "—";
+  }
+
+  function doPull() {
+    if (!state.project) { showToast("未检测到嘉立创工程"); return Promise.resolve(null); }
+    cons.local("info", "从嘉立创 EDA 读取板图：" + state.project);
+    return api("POST", "/api/lceda/pull", { project: state.project }).then((pull) => {
+      if (pull && pull.ok) cons.local("ok", "板图已读取");
+      else cons.local("err", "读取板图失败：" + ((pull && (pull.message || pull.error)) || "未知错误"));
+      return pull;
+    });
+  }
+
+  $("startBtn").addEventListener("click", () => {
+    if (!state.project) { showToast("未检测到嘉立创工程"); return; }
+    const chosen = $("presetSel").selectedOptions[0];
+    const preset = PRESETS[$("presetSel").value] || PRESETS["quality:12"];
+    const mode = $("modeSel").value;
+    state.mode = mode;
+    cons.local("info", "开始布线 · " + (chosen ? chosen.text : "精布优先")
+      + " · " + (MODE_LABEL[mode] || mode) + " · 45°");
+    doPull().then((pull) => {
+      if (!pull || !pull.ok) throw new Error((pull && (pull.message || pull.error)) || "读取板图失败");
+      return api("GET", "/api/dfm?board_path=" + encodeURIComponent(pull.board_path)).then((rep) => {
+        if (rep && rep.ok && rep.dfm) state.dfm = rep.dfm;
+        const body = {
+          board_path: pull.board_path, project: state.project,
+          preset: mode, speed_mode: preset[0], corner_style: "45",
+          dfm_safe: true, max_iters: preset[1],
+        };
+        if (state.dfm && state.dfm.recommendations) body.rule_overrides = state.dfm.recommendations;
+        return api("POST", "/api/route", body);
+      });
+    }).then((started) => {
+      if (!started || !started.ok) throw new Error((started && started.message) || "未知错误");
+      state.jobId = String(started.job_id);
+      showActivePreset(started);
+      state.jobFromSide = true;
+      state.jobFinished = false;
+      state.flushLeft = 0;
+      state.lastSeq = 0;
+      state.prevTail = null;
+      state.stopped = false;
+      state.pushed = false;
+      state.pushedJobId = "";
+      resetResults();
+      cons.local("ok", "布线任务已启动");
+    }).catch((e) => {
+      let msg = "启动失败：" + (e.message || e);
+      // With the gate off (default), never show an invite-code prompt.
+      if (!state.betaGate) msg = msg.replace(/内测码|邀请码|激活/g, "授权");
+      showToast(msg);
+      cons.local("err", msg);
+    });
+  });
+
+  $("stopBtn").addEventListener("click", () => {
+    state.stopped = true;
+    api("POST", "/api/stop", { job_id: state.jobId || null }).then((r) => {
+      if (r && r.ok) cons.local("warn", "已请求安全停止：不再自动回写，引擎在当前步骤结束后停下");
+      else cons.local("err", "停止请求失败：" + ((r && r.message) || "未知错误"));
+    });
+  });
+
+  function doPush() {
+    if (!state.project) { showToast("未检测到嘉立创工程"); return; }
+    cons.local("info", "回写画布并重铺铜");
+    api("POST", "/api/lceda/push-last", { project: state.project, job_id: state.jobId || null }).then((r) => {
+      if (r && r.ok) {
+        state.pushedJobId = state.jobId;
+        updateButtons();
+        showToast("回写成功：画布已更新，铺铜已重建");
+        cons.local("ok", "回写完成：画布已更新，铺铜已重建");
+        const steps = r.steps || {};
+        const native = (steps.drc && (steps.drc.summary || steps.drc.stdout)) || "";
+        $("nativeDrc").textContent = "嘉立创原生 DRC：" + (native ? String(native).slice(0, 160) : "见插件日志");
+      } else {
+        // Always surface the server's human sentence verbatim (e.g. the
+        // duplicate-writeback refusal) instead of a generic error.
+        const human = (r && (r.message || r.error)) || "未知错误";
+        const msg = "回写失败：" + human;
+        showToast(msg);
+        cons.local("err", msg);
+        const url = r && (r.ses_url || (r.job_id ? "/api/download/" + r.job_id + ".ses" : ""));
+        if (url) {
+          cons.local("warn", "结果文件还在，可手动导入：" + url);
+          $("nativeDrc").innerHTML = '结果文件仍在，可手动导入：<a href="' + url + '" target="_blank" rel="noopener">下载布线结果 SES</a>';
+        }
+      }
+    });
+  }
+  $("pushBtn").addEventListener("click", doPush);
+
+  // ---- resources: CPU / RAM / GPU / VRAM telemetry + sparklines ----------
+  const GAUGE_DEFS = [
+    { key: "cpu", label: "CPU", colorVar: "--c-cpu" },
+    { key: "ram", label: "内存 · 本程序", colorVar: "--c-ram" },
+    { key: "gpu", label: "GPU", colorVar: "--c-cpu" },
+    { key: "vram", label: "显存", colorVar: "--c-ram" },
+  ];
+  const HISTORY = 90;
+  const metricHist = { cpu: [], ram: [], gpu: [], vram: [] };
+  const mbParts = (mb) => {
+    const v = num(mb);
+    if (v >= 1024) { const gb = v / 1024; return [gb >= 10 ? gb.toFixed(1) : gb.toFixed(2), "GB"]; }
+    return [fmtInt(v), "MB"];
+  };
+  function buildMetrics() {
+    const box = $("metrics");
+    if (!box) return;
+    box.innerHTML = GAUGE_DEFS.map((g) =>
+      '<div class="metric"><div class="top"><span class="name" id="name-' + g.key + '">' + g.label + '</span>' +
+      '<span class="value" id="val-' + g.key + '">--</span></div>' +
+      '<canvas id="spark-' + g.key + '" height="22"></canvas></div>').join("");
+  }
+  function drawSpark(canvas, values, color) {
+    const dpr = window.devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h) return;
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    }
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    if (values.length < 2) return;
+    const step = w / (HISTORY - 1), n = values.length;
+    const pts = values.map((v, i) => [w - (n - 1 - i) * step, h - 1 - (h - 2) * Math.min(1, Math.max(0, v / 100))]);
+    ctx.beginPath(); ctx.moveTo(pts[0][0], h);
+    for (const p of pts) ctx.lineTo(p[0], p[1]);
+    ctx.lineTo(pts[n - 1][0], h); ctx.closePath();
+    ctx.fillStyle = color; ctx.globalAlpha = 0.14; ctx.fill(); ctx.globalAlpha = 1;
+    ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+    for (const p of pts) ctx.lineTo(p[0], p[1]);
+    ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.stroke();
+  }
+  function pushHist(key, pct) { const h = metricHist[key]; h.push(pct); if (h.length > HISTORY) h.shift(); }
+  function redrawCharts() {
+    for (const g of GAUGE_DEFS) {
+      const c = $("spark-" + g.key);
+      if (c) drawSpark(c, metricHist[g.key], getComputedStyle(document.documentElement).getPropertyValue(g.colorVar).trim());
+    }
+  }
+  function applyTelemetry(t) {
+    if (!t) return;
+    const cpu = t.cpu || {}, ram = t.ram || {}, gpu = t.gpu || {}, vram = t.vram || {};
+    if (gpu.device_name && String(gpu.device_name) !== state.gpuName) {
+      state.gpuName = String(gpu.device_name);
+      if (state.engineOk) $("engineText").textContent = "引擎 · " + state.gpuName;
+    }
+    const cpuPct = cpu.total_pct != null ? num(cpu.total_pct) : num(cpu.process_pct);
+    pushHist("cpu", cpuPct);
+    $("val-cpu").innerHTML = Math.round(cpuPct) + "%" +
+      (num(cpu.process_pct) >= 0.5 ? "<small>本程序 " + Math.round(num(cpu.process_pct)) + "%</small>" : "");
+    const ramTotal = num(ram.total_mb), ramProc = num(ram.process_mb);
+    pushHist("ram", ramTotal > 0 ? ramProc / ramTotal * 100 : 0);
+    const rp = mbParts(ramProc);
+    $("val-ram").innerHTML = rp[0] + "<small>" + rp[1] + "</small>";
+    const gpuPct = gpu.available === false ? 0 : num(gpu.util_pct != null ? gpu.util_pct : gpu.utilization_pct);
+    pushHist("gpu", gpuPct);
+    $("val-gpu").innerHTML = (gpu.available === false ? "--" : Math.round(gpuPct) + "%") +
+      (gpu.temp_c != null ? "<small>" + Math.round(num(gpu.temp_c)) + " °C</small>" : "");
+    const vrTotal = num(vram.total_mb);
+    const vrProc = vram.process_mb != null ? num(vram.process_mb) : 0;
+    const ownShare = vrProc > 0;
+    const vrUsed = ownShare ? vrProc
+      : (vrTotal > 0 && vram.used_pct != null ? vrTotal * num(vram.used_pct) / 100 : num(vram.used_mb));
+    pushHist("vram", vrTotal > 0 ? vrUsed / vrTotal * 100 : 0);
+    const vp = mbParts(vrUsed);
+    $("val-vram").innerHTML = vrUsed > 0 ? vp[0] + "<small>" + vp[1] + "</small>" : "--";
+    const vn = $("name-vram");
+    if (vn) vn.textContent = ownShare ? "显存 · 本程序" : "显存 · 全部";
+    redrawCharts();
+  }
+  $("dockExpandBtn").addEventListener("click", () => {
+    api("POST", "/api/window/expand", {}).then((r) => {
+      if (r && r.ok) showToast("已展开并固定到屏幕右侧边栏");
+      else showToast("桌面侧边栏未运行：请双击桌面 GPURouter 图标启动");
+    });
+  });
+  $("dockCollapseBtn").addEventListener("click", () => {
+    api("POST", "/api/window/collapse", {}).then((r) => {
+      if (r && r.ok) showToast("已收起到屏幕右侧边缘");
+      else showToast("桌面侧边栏未运行：请双击桌面 GPURouter 图标启动");
+    });
+  });
+
+  // ---- polling -----------------------------------------------------------
+  function poll() {
+    state.pollTick += 1;
+    const k = state.pollTick;
+    api("GET", "/api/telemetry", undefined, "telemetry").then((r) => { if (r && r.ok) applyTelemetry(r.telemetry); });
+    if (state.jobId) {
+      const slow = state.jobFinished && state.flushLeft <= 0;     // job over and its last lines fetched
+      if (!slow || k % 12 === 0) {
+        api("GET", "/api/status?job_id=" + encodeURIComponent(state.jobId) + "&log_after=" + state.lastSeq,
+          undefined, "status").then((s) => {
+          if (state.flushLeft > 0) state.flushLeft -= 1;
+          applyStatus(s);
+        });
+      }
+      if (slow && k % 12 === 6) api("GET", "/api/health", undefined, "health").then(applyHealth);
+    } else if (k % 4 === 2) {
+      api("GET", "/api/health", undefined, "health").then(applyHealth);
+    }
+    if (k % 6 === 3) api("GET", "/api/lceda/status", undefined, "lceda").then(applyLceda);
+  }
+
+  // ---- NVIDIA-only gate + privacy-safe GitHub feedback -------------------
+  let feedbackBundle = null;
+  function applyGpuGate(r) {
+    const blocked = !r || r.blocked || r.ok === false;
+    $("gpuBlock").style.display = blocked ? "block" : "none";
+    if (blocked) {
+      $("gpuBlockMsg").textContent = (r && r.message) ||
+        "GPURouter 为 NVIDIA GPU 原生重算引擎，当前版本仅支持 NVIDIA 独立显卡（GTX/RTX）。";
+      $("startBtn").disabled = true;
+    }
+  }
+  function loadFeedbackBundle() {
+    return api("GET", "/api/feedback/bundle").then((r) => { if (r && r.ok) feedbackBundle = r; });
+  }
+  $("feedbackCopyBtn").addEventListener("click", () => {
+    const text = feedbackBundle && feedbackBundle.copy_text;
+    if (!text) { showToast("诊断包尚未就绪，请稍后重试"); return; }
+    mcpWriteClipboard(text).then((ok) => {
+      if (ok !== false) {
+        $("feedbackCopyBtn").textContent = "已复制";
+        setTimeout(() => { $("feedbackCopyBtn").textContent = "一键复制脱敏诊断"; }, 1600);
+      } else { showToast("请手动从 GitHub Issues 页面反馈"); }
+    });
+  });
+  $("feedbackIssueBtn").addEventListener("click", () => {
+    const url = feedbackBundle && feedbackBundle.issue_url;
+    if (!url) { showToast("反馈地址尚未就绪，请稍后重试"); return; }
+    try { window.open(url, "_blank"); } catch (e) { showToast("已生成反馈地址：" + url); }
+  });
+
+  // ---- start -------------------------------------------------------------
+  buildMetrics();
+  applyTheme();
+  loadMcpSnippets();
+  loadFeedbackBundle();
+  api("GET", "/api/gpu/gate").then(applyGpuGate);
+  window.addEventListener("resize", redrawCharts);
+  poll();
+  setInterval(poll, POLL_MS);
+})();
+</script>
+</body>
+</html>

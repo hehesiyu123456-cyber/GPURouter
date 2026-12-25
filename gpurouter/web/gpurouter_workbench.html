@@ -1,0 +1,1019 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>GPURouter v1.0-Beta · 桌面工作台</title>
+<style>
+  :root {
+    --bg: #0b1020; --card: #131b33; --border: #263359; --text: #e8eefc;
+    --muted: #93a4c8; --accent: #3b82f6; --ok: #10b981; --err: #ef4444; --warn: #f59e0b;
+    --panel: #090e1c; --code: #070b16; --menu-h: 38px; --status-h: 30px;
+  }
+  * { box-sizing: border-box; font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--text); overflow: hidden;
+    display: grid; grid-template-rows: var(--menu-h) 1fr var(--status-h);
+  }
+  button, input, select { font-family: inherit; }
+  button {
+    background: var(--accent); color: #fff; border: none; padding: 7px 13px; border-radius: 7px;
+    font-weight: 600; font-size: 13px; cursor: pointer; white-space: nowrap;
+  }
+  button:hover { filter: brightness(1.12); }
+  button:disabled { background: #334155; color: #7c8db0; cursor: not-allowed; filter: none; }
+  button.secondary { background: #1e293b; border: 1px solid var(--border); }
+  button.link { background: transparent; border: 1px solid var(--border); color: #93c5fd; }
+  input, select {
+    width: 100%; background: var(--panel); border: 1px solid var(--border); color: var(--text);
+    padding: 7px 9px; border-radius: 7px; font-size: 13px;
+  }
+  input[type=file] { padding: 6px; }
+  input[type=checkbox] { width: auto; }
+
+  /* ---- ① 顶部菜单栏 ---- */
+  #topMenu {
+    display: flex; align-items: center; gap: 4px; padding: 0 12px;
+    background: #0e1730; border-bottom: 1px solid var(--border); position: relative; z-index: 20;
+  }
+  .brand { font-weight: 800; font-size: 14px; color: #93c5fd; margin-right: 18px; letter-spacing: .3px; }
+  .menu-group { position: relative; }
+  .menu-btn { background: transparent; color: #cbd5e1; padding: 7px 11px; font-weight: 500; }
+  .menu-btn:hover, .menu-group.open .menu-btn { background: #1e293b; }
+  .dropdown {
+    display: none; position: absolute; top: 100%; left: 0; min-width: 232px;
+    background: #111a33; border: 1px solid var(--border); border-radius: 0 0 9px 9px;
+    box-shadow: 0 10px 30px rgba(0,0,0,.5); padding: 6px;
+  }
+  .menu-group.open .dropdown { display: block; }
+  .dropdown button {
+    display: block; width: 100%; text-align: left; background: transparent; color: #dbe4f7;
+    border: none; padding: 8px 10px; font-weight: 500;
+  }
+  .dropdown button:hover { background: #1e293b; }
+  .dropdown .sep { height: 1px; background: var(--border); margin: 5px 3px; }
+  #licenseBadge {
+    margin-left: auto; padding: 4px 11px; border-radius: 999px; font-size: 12px; font-weight: 700;
+    background: #1e293b; color: var(--muted); border: 1px solid var(--border); white-space: nowrap;
+  }
+  #licenseBadge.active { background: rgba(16,185,129,.16); color: #34d399; border-color: #10b981; }
+  #licenseBadge.error { background: rgba(239,68,68,.15); color: #fca5a5; border-color: #dc2626; }
+
+  /* ---- ② 中间画布 / ③ 右侧停靠栏 ---- */
+  #mainZone { display: flex; min-height: 0; min-width: 0; }
+  #canvasPanel { position: relative; flex: 1; min-width: 0; background: #080d1b; display: flex; flex-direction: column; }
+  #canvasToolbar {
+    display: flex; align-items: center; gap: 8px; padding: 6px 10px;
+    background: #0d152b; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--muted);
+  }
+  #pcbCanvas { flex: 1; width: 100%; height: 100%; display: block; cursor: crosshair; touch-action: none; }
+  #canvasHint {
+    position: absolute; left: 12px; bottom: 10px; pointer-events: none;
+    background: rgba(9,14,28,.82); border: 1px solid var(--border); border-radius: 7px;
+    padding: 6px 10px; font-size: 11px; color: var(--muted);
+  }
+  #canvasOverlay {
+    position: absolute; inset: 38px 0 0 0; display: none; align-items: center; justify-content: center;
+    background: rgba(8,13,27,.72); color: #93c5fd; font-size: 15px; pointer-events: none;
+  }
+  #dockPanel {
+    width: 340px; flex: 0 0 340px; min-height: 0; overflow-y: auto;
+    background: var(--card); border-left: 1px solid var(--border); padding: 12px;
+  }
+  #dockPanel.collapsed { width: 0; flex-basis: 0; padding: 0; overflow: hidden; border-left: none; }
+  #dockToggle {
+    position: absolute; right: 0; top: 46px; z-index: 12; border-radius: 7px 0 0 7px;
+    padding: 5px 7px; font-size: 12px;
+  }
+  .dock-section { border: 1px solid var(--border); border-radius: 9px; padding: 10px; margin-bottom: 10px; background: #0f1830; }
+  .dock-section h2 { font-size: 13px; margin: 0 0 8px; color: #93c5fd; }
+  .sub { font-size: 11px; color: var(--muted); line-height: 1.55; }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 8px 0 4px; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .grow { flex: 1; min-width: 0; }
+  .msg { margin-top: 8px; font-size: 12px; padding: 7px 9px; border-radius: 7px; display: none; line-height: 1.5; }
+  .msg.ok { display: block; background: rgba(16,185,129,.14); color: #6ee7b7; border: 1px solid #059669; }
+  .msg.err { display: block; background: rgba(239,68,68,.14); color: #fca5a5; border: 1px solid #dc2626; }
+  .msg.warn { display: block; background: rgba(245,158,11,.14); color: #fcd34d; border: 1px solid #d97706; }
+  code { background: var(--code); border: 1px solid var(--border); border-radius: 4px; padding: 1px 4px; font-size: 11px; }
+
+  /* ---- 图层 / 进度 / 扇形图 ---- */
+  #layerList { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+  .layer-chip {
+    display: flex; align-items: center; gap: 6px; font-size: 11px; padding: 5px 6px;
+    border: 1px solid var(--border); border-radius: 6px; cursor: pointer; background: var(--panel);
+  }
+  .layer-chip.off { opacity: .38; }
+  .layer-dot { width: 10px; height: 10px; border-radius: 50%; flex: 0 0 10px; }
+  .progress-track { height: 11px; background: var(--panel); border: 1px solid var(--border); border-radius: 999px; overflow: hidden; margin-top: 5px; }
+  .progress-track.thin { height: 8px; }
+  .progress-bar { height: 100%; width: 0%; background: linear-gradient(90deg,#2563eb,#38bdf8); transition: width .25s ease; }
+  .progress-bar.alt { background: linear-gradient(90deg,#059669,#34d399); }
+  .stage-steps { display: flex; gap: 2px; margin-top: 6px; }
+  .stage-step { flex: 1; height: 4px; border-radius: 2px; background: #24304f; }
+  .stage-step.done { background: #22c55e; }
+  .stage-step.active { background: #38bdf8; }
+  .donut-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .donut-cell { text-align: center; }
+  .donut-cell canvas { width: 100%; max-width: 100px; height: auto; }
+  .donut-cap { font-size: 11px; color: var(--muted); }
+  .donut-val { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .kv { display: flex; justify-content: space-between; font-size: 12px; margin: 3px 0; color: var(--muted); }
+  .kv b { color: #e2e8f0; font-variant-numeric: tabular-nums; }
+
+  /* ---- ④ 底部状态栏 ---- */
+  #statusBar {
+    display: flex; align-items: center; gap: 18px; padding: 0 12px;
+    background: #0e1730; border-top: 1px solid var(--border);
+    font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden;
+  }
+  #statusBar b { color: #cbd5e1; font-variant-numeric: tabular-nums; }
+  .hidden { display: none !important; }
+  pre {
+    background: var(--code); border: 1px solid var(--border); border-radius: 7px; padding: 8px;
+    max-height: 110px; overflow: auto; font-size: 11px; color: #a7f3d0; margin: 6px 0 0;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 11px; margin-top: 6px; }
+  th, td { border: 1px solid var(--border); padding: 4px 6px; text-align: left; }
+  th { color: #93c5fd; background: var(--panel); }
+  .ok-text { color: #34d399; font-weight: 700; } .err-text { color: #f87171; font-weight: 700; }
+</style>
+</head>
+<body>
+
+<!-- ① 顶部菜单栏 -->
+<div id="topMenu">
+  <span class="brand">GPURouter · v1.0-Beta</span>
+  <div class="menu-group" data-menu="file">
+    <button class="menu-btn">文件</button>
+    <div class="dropdown">
+      <button onclick="nativeOpenBoard()">打开板卡 .json / .dsn</button>
+      <button onclick="document.getElementById('boardFile').click()">上传板卡（浏览器方式）</button>
+      <div class="sep"></div>
+      <button onclick="nativeSaveSes()">导出 SES（原生另存为）</button>
+      <button onclick="downloadReport()">导出 report.json</button>
+    </div>
+  </div>
+  <div class="menu-group" data-menu="view">
+    <button class="menu-btn">视图</button>
+    <div class="dropdown">
+      <button onclick="fitView()">重置视野 / 居中适配 (R)</button>
+      <button onclick="zoomBy(1.25)">放大 (+)</button>
+      <button onclick="zoomBy(0.8)">缩小 (-)</button>
+      <div class="sep"></div>
+      <button onclick="toggleRats()">显示 / 隐藏飞线</button>
+      <button onclick="toggleGrid()">显示 / 隐藏网格</button>
+    </div>
+  </div>
+  <div class="menu-group" data-menu="rules">
+    <button class="menu-btn">规则</button>
+    <div class="dropdown">
+      <button onclick="focusEdaRules()">跟随原 EDA 规则</button>
+      <button onclick="focusEdaRules()">单独指定线宽 / 间距 / 拐角</button>
+      <div class="sep"></div>
+      <button onclick="switchMode('offline');focusEdaRules()">导入 CSV 材料表</button>
+      <button onclick="switchMode('llm');focusEdaRules()">可选 LLM 解析（BYOK）</button>
+    </div>
+  </div>
+  <div class="menu-group" data-menu="route">
+    <button class="menu-btn">布线</button>
+    <div class="dropdown">
+      <button onclick="startRoute()">一键开始 (F5)</button>
+      <button onclick="stopPolling()">停止轮询 / 暂停监控</button>
+      <button onclick="setSmooth(!smoothEnabled)">开启 / 关闭走线顺滑</button>
+    </div>
+  </div>
+  <div class="menu-group" data-menu="license">
+    <button class="menu-btn">授权</button>
+    <div class="dropdown">
+      <button onclick="focusEdaRules('betaCodeInput')">输入内测码激活</button>
+      <button onclick="refreshLicense()">刷新授权状态</button>
+    </div>
+  </div>
+  <div id="licenseBadge" class="badge">未激活内测授权</div>
+</div>
+
+<!-- ② 中间超大画布 + ③ 右侧可折叠停靠栏 -->
+<div id="mainZone">
+  <div id="canvasPanel">
+    <div id="canvasToolbar">
+      <b style="color:#cbd5e1;">PCB 画布</b>
+      <span>滚轮：以光标为中心缩放</span><span>·</span>
+      <span>左/右键拖拽：平移</span><span>·</span>
+      <span>R：居中适配</span><span>·</span>
+      <span>悬停/点击：高亮同网</span>
+      <span id="canvasBoardName" style="margin-left:auto;color:#93c5fd;"></span>
+    </div>
+    <canvas id="pcbCanvas"></canvas>
+    <div id="canvasOverlay">尚未加载板卡 — 请在「文件」中选择或通过右侧填写路径</div>
+    <div id="canvasHint">坐标单位 mil · 顶层红 / 底层蓝 / 过孔金</div>
+    <button id="dockToggle" class="secondary" onclick="toggleDock()" title="折叠/展开右侧栏">▶</button>
+  </div>
+
+  <aside id="dockPanel">
+    <div class="dock-section">
+      <h2>内测码（服务端核验，前端零哈希库）</h2>
+      <div class="row">
+        <input id="betaCodeInput" class="grow" placeholder="GPUR-XXXX-XXXX-XXXX" autocomplete="off" />
+        <button id="btnActivate" onclick="activateCode()">激活</button>
+      </div>
+      <div id="codeMsg" class="msg"></div>
+    </div>
+
+    <div class="dock-section">
+      <h2>板卡与引擎参数</h2>
+      <label>本机板卡路径（也可从菜单用原生对话框选择）</label>
+      <div class="row">
+        <input id="boardPath" class="grow" placeholder="D:\boards\demo.json" />
+        <button class="secondary" onclick="loadCanvas()">载入</button>
+      </div>
+      <input id="boardFile" type="file" accept=".json,.dsn" class="hidden" onchange="uploadFile('boardFile','boardUploadMsg','boardUploadId')" />
+      <div id="boardUploadMsg" class="msg"></div>
+      <div class="row">
+        <div class="grow">
+          <label>网格精度 (mil)</label>
+          <select id="pitchSel">
+            <option value="2.0" selected>2.0 mil（推荐）</option>
+            <option value="2.5">2.5 mil（大板）</option>
+            <option value="1.5">1.5 mil（超高密）</option>
+            <option value="3.0">3.0 mil（快速预览）</option>
+          </select>
+        </div>
+        <div class="grow">
+          <label>最大协商轮数</label>
+          <input id="maxIters" type="number" value="12" min="1" max="60" />
+        </div>
+      </div>
+      <label class="row" style="margin-top:8px;">
+        <input id="forceCpu" type="checkbox" />
+        <span style="margin-left:6px;">强制 CPU 回退（调试用）</span>
+      </label>
+      <label class="row">
+        <input id="smoothEnabled" type="checkbox" checked onchange="setSmooth(this.checked)" />
+        <span style="margin-left:6px;">走线顺滑精简化 (post_smooth)</span>
+      </label>
+    </div>
+
+    <div class="dock-section">
+      <h2>图层显隐</h2>
+      <div id="layerList"><span class="sub">载入板卡后自动生成</span></div>
+    </div>
+
+    <div class="dock-section">
+      <h2>规则来源</h2>
+      <div class="row" style="margin-bottom:6px;">
+        <button id="tabOffline" class="grow" onclick="switchMode('offline')">方案A · CSV/JSON</button>
+        <button id="tabLLM" class="grow secondary" onclick="switchMode('llm')">方案B · LLM (BYOK)</button>
+      </div>
+      <div id="panelOffline">
+        <input id="constraintFile" type="file" accept=".csv,.json" onchange="uploadFile('constraintFile','constraintUploadMsg','constraintUploadId')" />
+        <div id="constraintUploadMsg" class="msg"></div>
+        <label>或直接指定约束文件路径</label>
+        <input id="constraintsPath" placeholder="留空则按板卡默认规则推导" />
+      </div>
+      <div id="panelLLM" class="hidden">
+        <label>API Base</label><input id="apiBase" value="https://api.openai.com/v1" />
+        <label>Model</label><input id="apiModel" value="gpt-4o" />
+        <label>API Key</label><input id="apiKey" type="password" placeholder="your-api-key" autocomplete="off" />
+      </div>
+      <label>单独指定线宽 / 最小线宽 / 电源宽 (mil)</label>
+      <div class="row">
+        <input id="ovTrackW" type="number" step="0.1" min="0" placeholder="跟随原板" />
+        <input id="ovTrackWMin" type="number" step="0.1" min="0" placeholder="最小" />
+        <input id="ovPowerW" type="number" step="0.1" min="0" placeholder="电源" />
+      </div>
+      <label>间距 pad / track / hole (mil)</label>
+      <div class="row">
+        <input id="ovClrPad" type="number" step="0.1" min="0" placeholder="跟随原板" />
+        <input id="ovClrTrk" type="number" step="0.1" min="0" placeholder="跟随原板" />
+        <input id="ovClrHole" type="number" step="0.1" min="0" placeholder="跟随原板" />
+      </div>
+      <label>过孔直径 / 钻孔 (mil)</label>
+      <div class="row">
+        <input id="ovViaDia" type="number" step="0.1" min="0" placeholder="跟随原板" />
+        <input id="ovViaDrill" type="number" step="0.1" min="0" placeholder="跟随原板" />
+      </div>
+      <label>拐角</label>
+      <select id="cornerStyle"><option value="45">45° 拐角</option><option value="90">90° 拐角</option></select>
+    </div>
+
+    <div class="dock-section">
+      <h2>双层进度</h2>
+      <div class="kv"><span>六阶段总进度</span><b id="pctLabel">0%</b></div>
+      <div class="progress-track"><div id="overallBar" class="progress-bar"></div></div>
+      <div id="stageSteps" class="stage-steps"></div>
+      <div class="kv" style="margin-top:9px;">
+        <span>轮内飞线 · 当前网 <b id="curNet">-</b></span><b id="roundPctLabel">0%</b>
+      </div>
+      <div class="progress-track thin"><div id="roundBar" class="progress-bar alt"></div></div>
+      <div class="kv" style="margin-top:8px;"><span>ETA</span><b id="etaLabel">N/A</b></div>
+      <div class="kv"><span>协商轮数</span><b id="statIter">0 / 0</b></div>
+      <div class="kv"><span>当前冲突数</span><b id="statConflicts">-</b></div>
+      <div class="row" style="margin-top:9px;">
+        <button id="btnRoute" onclick="startRoute()" disabled class="grow">开始布线 (F5)</button>
+        <button id="btnCancel" class="secondary" onclick="stopPolling()" disabled>停止</button>
+      </div>
+      <div id="routeHint" class="sub">请先在上方完成内测码激活。</div>
+      <div id="routeMsg" class="msg"></div>
+    </div>
+
+    <div class="dock-section">
+      <h2>四维实时性能</h2>
+      <div class="donut-grid">
+        <div class="donut-cell"><canvas id="donutCpu" width="100" height="100"></canvas><div class="donut-cap">CPU</div><div class="donut-val" id="donutCpuSub">N/A</div></div>
+        <div class="donut-cell"><canvas id="donutRam" width="100" height="100"></canvas><div class="donut-cap">RAM</div><div class="donut-val" id="donutRamSub">N/A</div></div>
+        <div class="donut-cell"><canvas id="donutGpu" width="100" height="100"></canvas><div class="donut-cap">GPU 算力</div><div class="donut-val" id="donutGpuSub">N/A</div></div>
+        <div class="donut-cell"><canvas id="donutVram" width="100" height="100"></canvas><div class="donut-cap">VRAM</div><div class="donut-val" id="donutVramSub">N/A</div></div>
+      </div>
+    </div>
+
+    <div class="dock-section hidden" id="resultBox">
+      <h2>ExactDRC 结果（对导出的 .ses 独立复核）</h2>
+      <table><thead><tr><th>检查项</th><th>数量</th><th>结论</th></tr></thead><tbody id="drcBody"></tbody></table>
+      <div class="row" style="margin-top:8px;">
+        <a id="sesLink" class="hidden" href="#" download><button class="link">下载 .ses</button></a>
+        <a id="reportLink" class="hidden" href="#" download><button class="link">下载 report.json</button></a>
+      </div>
+    </div>
+
+    <div class="dock-section">
+      <h2>引擎日志</h2>
+      <pre id="logTail">（暂无日志）</pre>
+    </div>
+  </aside>
+</div>
+
+<!-- ④ 底部状态栏 -->
+<div id="statusBar">
+  <span>板框 <b id="statBoardSize">N/A</b></span>
+  <span>鼠标 <b id="statMouse">N/A</b></span>
+  <span>布通率 <b id="statRouted">N/A</b></span>
+  <span>内存 <b id="statRam">N/A</b></span>
+  <span>显存 <b id="statVram">N/A</b></span>
+  <span>自动布线 <b id="statState">空闲</b></span>
+  <span id="statusMsg" style="margin-left:auto;overflow:hidden;text-overflow:ellipsis;"></span>
+</div>
+
+<script>
+"use strict";
+
+/* ============================ 全局状态 ============================ */
+let isActivated = false;
+let activeCode = "";
+let maxLayers = 16;
+let currentMode = "offline";
+let currentJobId = "";
+let pollTimer = null;
+let canvasTimer = null;
+let boardUploadId = "";
+let constraintUploadId = "";
+let canvasData = null;
+let smoothEnabled = true;
+let showRats = true;
+let showGrid = true;
+let hoverPadId = -1;
+let selectedNet = "";
+let dirty = true;
+let lastTelemetry = null;
+let lastStatus = null;
+
+const $ = (id) => document.getElementById(id);
+const cv = $("pcbCanvas");
+const ctx = cv.getContext("2d");
+const view = { scale: 1, ox: 0, oy: 0 };
+const STAGE_NAMES = ["load", "constraints", "fanout", "pathfinder", "smooth", "drc"];
+const visibleLayers = new Set();
+
+function native() {
+  return (window.pywebview && window.pywebview.api) ? window.pywebview.api : null;
+}
+
+function apiJson(url, options) {
+  return fetch(url, options).then(async (resp) => {
+    let data = {};
+    try { data = await resp.json(); } catch (e) { data = { ok: false, message: "响应不是合法 JSON" }; }
+    return { status: resp.status, data: data || {} };
+  }).catch((err) => ({ status: 0, data: { ok: false, message: String(err) } }));
+}
+
+function showMsg(el, kind, text) { el.className = "msg " + kind; el.textContent = text; }
+function clearMsg(el) { el.className = "msg"; el.textContent = ""; }
+
+function setBadge(kind, text) {
+  const b = $("licenseBadge");
+  b.className = kind === "active" ? "badge active" : (kind === "error" ? "badge error" : "badge");
+  b.textContent = text;
+  updateTitle();
+}
+
+function updateTitle() {
+  const api = native();
+  if (!api || !api.set_title) return;
+  const board = canvasData && canvasData.board ? canvasData.board.name : "";
+  api.set_title(board || "未加载板卡", isActivated ? "已激活 Beta-Pro (" + maxLayers + "L)" : "未激活");
+}
+
+function setRouteEnabled(on, hint) {
+  $("btnRoute").disabled = !on;
+  if (hint) $("routeHint").textContent = hint;
+}
+
+function focusEdaRules(id) {
+  const el = $(id || "ovTrackW");
+  if (el) { el.focus(); el.scrollIntoView({ block: "center" }); }
+  document.querySelectorAll(".menu-group.open").forEach(g => g.classList.remove("open"));
+}
+
+/* ============================ 顶部菜单 ============================ */
+document.querySelectorAll(".menu-group").forEach((g) => {
+  g.querySelector(".menu-btn").addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    const wasOpen = g.classList.contains("open");
+    document.querySelectorAll(".menu-group.open").forEach(x => x.classList.remove("open"));
+    if (!wasOpen) g.classList.add("open");
+  });
+});
+document.addEventListener("click", () => document.querySelectorAll(".menu-group.open").forEach(x => x.classList.remove("open")));
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "F5") { ev.preventDefault(); startRoute(); }
+  else if (ev.key === "r" || ev.key === "R") { fitView(); }
+  else if (ev.key === "+" || ev.key === "=") { zoomBy(1.25); }
+  else if (ev.key === "-" || ev.key === "_") { zoomBy(0.8); }
+});
+
+/* ============================ 原生对话框 ============================ */
+async function nativeOpenBoard() {
+  const api = native();
+  if (!api || !api.open_board) { $("boardFile").click(); return; }
+  const res = await api.open_board();
+  if (res && res.ok) {
+    $("boardPath").value = res.path;
+    boardUploadId = "";
+    loadCanvas();
+    showMsg($("routeMsg"), res.preloaded ? "ok" : "warn", res.message || ("已选择：" + res.path));
+  }
+}
+
+async function nativeSaveSes() {
+  const api = native();
+  if (!api || !api.save_ses) {
+    if ($("sesLink").className !== "hidden") $("sesLink").click();
+    else showMsg($("routeMsg"), "err", "当前没有可导出的 .ses。");
+    return;
+  }
+  const res = await api.save_ses("routed.ses");
+  showMsg($("routeMsg"), res && res.ok ? "ok" : "err", res ? (res.ok ? ("已导出：" + res.path) : res.message) : "导出失败");
+}
+
+window.gpurouterSetBoardPath = function (path) {
+  $("boardPath").value = path;
+  boardUploadId = "";
+  loadCanvas();
+};
+window.gpurouterSetConstraintsPath = function (path) {
+  constraintUploadId = "";
+  $("constraintsPath").value = path;
+  switchMode("offline");
+};
+window.gpurouterSetSesPath = function (path) {
+  showMsg($("routeMsg"), "ok", "已导出：" + path);
+};
+
+/* ============================ 授权 ============================ */
+async function activateCode() {
+  const code = $("betaCodeInput").value.trim();
+  if (!code) {
+    isActivated = false; activeCode = "";
+    showMsg($("codeMsg"), "err", "请输入内测邀请码。");
+    setBadge("error", "未激活内测授权"); setRouteEnabled(false, "请先激活内测码。");
+    return;
+  }
+  $("btnActivate").disabled = true;
+  const { status, data } = await apiJson("/api/activate", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code: code })
+  });
+  if (status === 200 && data.ok) {
+    isActivated = true; activeCode = code.toUpperCase();
+    maxLayers = data.max_layers || 16;
+    showMsg($("codeMsg"), "ok", "激活成功 · " + (data.tier || "beta_pro") +
+      " · " + maxLayers + " 层 · 指纹 " + (data.hash_prefix || "-"));
+    setBadge("active", "已激活 Beta-Pro (" + maxLayers + "L)");
+    setRouteEnabled(true, "内测码已通过服务端核验，可以开始布线。");
+  } else {
+    isActivated = false; activeCode = "";
+    showMsg($("codeMsg"), "err", data.message || ("核验失败 HTTP " + status));
+    setBadge("error", "未激活内测授权"); setRouteEnabled(false, "内测码无效，无法开始布线。");
+  }
+  $("btnActivate").disabled = false;
+}
+
+async function refreshLicense() {
+  const { data } = await apiJson("/api/license", { method: "GET" });
+  if (data.activated) {
+    isActivated = true; maxLayers = data.max_layers || 16;
+    setBadge("active", "已激活 Beta-Pro (" + maxLayers + "L)");
+    setRouteEnabled(true, "内测码已通过服务端核验，可以开始布线。");
+  } else {
+    isActivated = false;
+    setBadge("idle", "未激活内测授权");
+    setRouteEnabled(false, "请先激活内测码。");
+  }
+}
+
+/* ============================ 上传 / 规则 ============================ */
+function switchMode(mode) {
+  currentMode = mode;
+  $("tabOffline").className = mode === "offline" ? "grow" : "grow secondary";
+  $("tabLLM").className = mode === "llm" ? "grow" : "grow secondary";
+  $("panelOffline").className = mode === "offline" ? "" : "hidden";
+  $("panelLLM").className = mode === "llm" ? "" : "hidden";
+}
+
+async function uploadFile(inputId, msgId, slot) {
+  const input = $(inputId), box = $(msgId);
+  if (!input.files || !input.files.length) { clearMsg(box); return; }
+  const file = input.files[0];
+  if (file.size > 64 * 1024 * 1024) {
+    showMsg(box, "err", "文件超过 64 MB 上限。"); input.value = ""; return;
+  }
+  const form = new FormData();
+  form.append("file", file, file.name);
+  showMsg(box, "warn", "上传中：" + file.name);
+  const { status, data } = await apiJson("/api/upload", { method: "POST", body: form });
+  if (status === 200 && data.ok) {
+    if (slot === "boardUploadId") { boardUploadId = data.upload_id; loadCanvas(); }
+    else { constraintUploadId = data.upload_id; }
+    showMsg(box, "ok", "已上传：" + data.filename + "（" + data.bytes + " B）");
+  } else {
+    if (slot === "boardUploadId") boardUploadId = ""; else constraintUploadId = "";
+    showMsg(box, "err", data.message || ("上传失败 HTTP " + status));
+  }
+}
+
+function numberOrNull(id) {
+  const v = $(id).value.trim();
+  if (!v) return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function buildRoutePayload() {
+  const payload = {
+    pitch_mil: parseFloat($("pitchSel").value) || 2.0,
+    max_iters: parseInt($("maxIters").value, 10) || 12,
+    prefer_gpu: !$("forceCpu").checked,
+    corner_style: $("cornerStyle").value
+  };
+  const rules = {
+    track_width: numberOrNull("ovTrackW"), min_width: numberOrNull("ovTrackWMin"),
+    power_width: numberOrNull("ovPowerW"), clearance_pad: numberOrNull("ovClrPad"),
+    clearance_track: numberOrNull("ovClrTrk"), clearance_hole: numberOrNull("ovClrHole"),
+    via_diameter: numberOrNull("ovViaDia"), via_drill: numberOrNull("ovViaDrill")
+  };
+  const cleaned = {};
+  Object.keys(rules).forEach(k => { if (rules[k] !== null) cleaned[k] = rules[k]; });
+  if (Object.keys(cleaned).length) payload.rule_overrides = cleaned;
+
+  if (boardUploadId) payload.board_upload_id = boardUploadId;
+  else payload.board_path = $("boardPath").value.trim();
+
+  if (currentMode === "offline") {
+    if (constraintUploadId) payload.constraints_upload_id = constraintUploadId;
+    else if ($("constraintsPath").value.trim()) payload.constraints_path = $("constraintsPath").value.trim();
+  } else {
+    const cfg = { api_base: $("apiBase").value.trim(), model: $("apiModel").value.trim(), api_key: $("apiKey").value.trim() };
+    if (cfg.api_base || cfg.model || cfg.api_key) payload.llm_config = cfg;
+  }
+  if (activeCode) payload.beta_code = activeCode;
+  return payload;
+}
+
+/* ============================ 布线 + 轮询 ============================ */
+async function startRoute() {
+  if (!isActivated) {
+    showMsg($("routeMsg"), "err", "[拦截] 尚未激活内测授权，无法开始布线。"); return;
+  }
+  const payload = buildRoutePayload();
+  if (!payload.board_upload_id && !payload.board_path) {
+    showMsg($("routeMsg"), "err", "请先选择板卡文件。"); return;
+  }
+  stopPolling();
+  $("btnRoute").disabled = true; $("btnCancel").disabled = false;
+  $("resultBox").className = "dock-section hidden";
+  showMsg($("routeMsg"), "warn", "正在提交布线任务…");
+  const { status, data } = await apiJson("/api/route", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+  if (status === 200 && data.ok) {
+    currentJobId = data.job_id;
+    showMsg($("routeMsg"), "ok", "任务已受理：" + currentJobId);
+    pollTimer = setInterval(pollStatus, 1000);
+    canvasTimer = setInterval(loadCanvas, 1000);
+    pollStatus(); loadCanvas();
+  } else {
+    showMsg($("routeMsg"), "err", (data.message || "提交失败") + "（HTTP " + status + "）");
+    $("btnRoute").disabled = false; $("btnCancel").disabled = true;
+  }
+}
+
+function stopPolling() {
+  if (pollTimer !== null) { clearInterval(pollTimer); pollTimer = null; }
+  if (canvasTimer !== null) { clearInterval(canvasTimer); canvasTimer = null; }
+  $("btnCancel").disabled = true;
+}
+
+async function pollStatus() {
+  if (!currentJobId) return;
+  const { data } = await apiJson("/api/status?job_id=" + encodeURIComponent(currentJobId), { method: "GET" });
+  if (!data || data.ok !== true) { showMsg($("routeMsg"), "err", data.message || "状态查询失败"); stopPolling(); return; }
+  lastStatus = data;
+  const p = data.progress || {};
+  const overall = Number(p.overall_pct || data.overall_pct || 0);
+  $("overallBar").style.width = Math.max(0, Math.min(100, overall)) + "%";
+  $("pctLabel").textContent = overall.toFixed(1) + "%";
+  renderStages(p.phase || data.stage || "-", p.stage_index || 0);
+
+  const done = Number(p.routed_done || 0), total = Number(p.routed_total || 0);
+  const roundPct = total > 0 ? 100 * done / total : 0;
+  $("roundBar").style.width = Math.max(0, Math.min(100, roundPct)) + "%";
+  $("roundPctLabel").textContent = roundPct.toFixed(0) + "%";
+  $("curNet").textContent = p.current_net || data.current_net || "-";
+  $("etaLabel").textContent = (p.eta_sec === null || p.eta_sec === undefined) ? "N/A" : (Number(p.eta_sec).toFixed(1) + " s");
+  $("statIter").textContent = (p.iteration || data.iteration || 0) + " / " + (p.max_iters || data.max_iters || 0);
+  $("statConflicts").textContent = data.conflicts === null || data.conflicts === undefined ? "-" : String(data.conflicts);
+  $("logTail").textContent = (data.log_tail || []).join("\n") || "（暂无日志）";
+  $("statState").textContent = data.state === "done" ? "已完成" : data.state === "error" ? "出错" : "布线中";
+  $("statRouted").textContent = (data.completion_pct === null || data.completion_pct === undefined)
+    ? "N/A" : Number(data.completion_pct).toFixed(1) + "%";
+
+  const t = data.telemetry || {};
+  lastTelemetry = Object.keys(t).length ? t : lastTelemetry;
+  updateDonuts(lastTelemetry);
+  updateStatusRam(t);
+
+  if (data.state === "done" || data.state === "error") {
+    stopPolling();
+    $("btnRoute").disabled = false;
+    if (data.state === "done") {
+      showMsg($("routeMsg"), "ok", "布线完成！可下载 .ses 与 report.json。");
+      $("resultBox").className = "dock-section";
+      renderDrc(data.drc);
+      if (data.ses_url) { $("sesLink").href = data.ses_url; $("sesLink").className = ""; }
+      if (data.report_url) { $("reportLink").href = data.report_url; $("reportLink").className = ""; }
+    } else {
+      showMsg($("routeMsg"), "err", "布线失败：" + (data.error || "未知错误"));
+    }
+    loadCanvas();
+  }
+}
+
+function renderStages(phase, index) {
+  const box = $("stageSteps");
+  if (!box.children.length) {
+    STAGE_NAMES.forEach(n => { const d = document.createElement("div"); d.className = "stage-step"; d.title = n; box.appendChild(d); });
+  }
+  Array.from(box.children).forEach((el, i) => {
+    el.className = "stage-step" + (i < index ? " done" : i === index ? " active" : "");
+  });
+}
+
+function renderDrc(drc) {
+  const body = $("drcBody");
+  body.innerHTML = "";
+  if (!drc) { body.innerHTML = '<tr><td colspan="3">未获取到 DRC 结果</td></tr>'; return; }
+  const rows = [
+    ["Clearance Error", drc.clearance_error], ["Dangling Copper", drc.dangling_copper],
+    ["Unconnected Pin", drc.unconnected_pin], ["SES 导入警告", drc.warnings]
+  ];
+  rows.forEach((row) => {
+    const name = row[0], n = row[1];
+    const tr = document.createElement("tr");
+    const v = Number(n || 0);
+    tr.innerHTML = "<td>" + name + "</td><td>" + v + "</td><td>" +
+      (v === 0 ? '<span class="ok-text">PASS</span>' : '<span class="err-text">FAIL</span>') + "</td>";
+    body.appendChild(tr);
+  });
+  const total = document.createElement("tr");
+  total.innerHTML = "<td><b>违规总数</b></td><td><b>" + (drc.total || 0) + "</b></td><td>" +
+    (drc.passed ? '<span class="ok-text">0-DRC</span>' : '<span class="err-text">FAIL</span>') + "</td>";
+  body.appendChild(total);
+}
+
+function downloadReport() {
+  if (!lastStatus || !lastStatus.report_url) { showMsg($("routeMsg"), "err", "尚无 report.json。"); return; }
+  const a = document.createElement("a"); a.href = lastStatus.report_url; a.download = "report.json"; a.click();
+}
+
+/* ============================ 画布数据 ============================ */
+async function loadCanvas() {
+  const path = $("boardPath").value.trim();
+  if (!currentJobId && !boardUploadId && !path) return;
+  const url = "/api/canvas" + (currentJobId ? "?job_id=" + encodeURIComponent(currentJobId) : "");
+  const { status, data } = await apiJson(url, { method: "GET" });
+  if (status !== 200 || !data || data.ok !== true) {
+    $("canvasOverlay").style.display = "flex";
+    $("canvasOverlay").textContent = data && data.message ? data.message : "画布数据不可用";
+    return;
+  }
+  const firstLoad = !canvasData || !canvasData.board || !canvasData.board.name;
+  canvasData = data;
+  $("canvasOverlay").style.display = "none";
+  $("canvasBoardName").textContent = data.board ? data.board.name : "";
+  $("statBoardSize").textContent = data.board && data.board.size_mm
+    ? data.board.size_mm[0].toFixed(1) + " × " + data.board.size_mm[1].toFixed(1) + " mm" : "N/A";
+  renderLayerList(data.layers || []);
+  if (firstLoad) fitView();
+  dirty = true;
+  updateTitle();
+}
+
+function renderLayerList(layers) {
+  if (!layers.length) return;
+  if (visibleLayers.size === 0 || visibleLayers.size > layers.length) layers.forEach(l => visibleLayers.add(l.index));
+  const box = $("layerList");
+  box.innerHTML = "";
+  layers.forEach(l => {
+    const chip = document.createElement("div");
+    chip.className = "layer-chip" + (visibleLayers.has(l.index) ? "" : " off");
+    const dot = document.createElement("span"); dot.className = "layer-dot"; dot.style.background = l.color || "#888";
+    const txt = document.createElement("span"); txt.textContent = l.name;
+    chip.appendChild(dot); chip.appendChild(txt);
+    chip.onclick = () => {
+      if (visibleLayers.has(l.index)) visibleLayers.delete(l.index); else visibleLayers.add(l.index);
+      chip.classList.toggle("off"); dirty = true;
+    };
+    box.appendChild(chip);
+  });
+}
+
+/* ============================ 60fps Canvas 渲染 ============================ */
+function resizeCanvas() {
+  const dpr = window.devicePixelRatio || 1;
+  const w = cv.clientWidth || 800, h = cv.clientHeight || 600;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+    dirty = true;
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { w: w, h: h };
+}
+
+function fitView() {
+  if (!canvasData || !canvasData.board) return;
+  const bb = canvasData.board.bbox_mil || [0, 0, 100, 100];
+  const size = resizeCanvas();
+  const bw = Math.max(1, bb[2] - bb[0]), bh = Math.max(1, bb[3] - bb[1]);
+  view.scale = Math.min((size.w - 56) / bw, (size.h - 56) / bh);
+  view.ox = (bb[0] + bb[2]) / 2 - size.w / (2 * view.scale);
+  view.oy = (bb[1] + bb[3]) / 2 - size.h / (2 * view.scale);
+  dirty = true;
+}
+
+function zoomBy(factor) {
+  const size = resizeCanvas();
+  const cx = size.w / 2, cy = size.h / 2;
+  const wx = view.ox + cx / view.scale;
+  const wy = view.oy + (size.h - cy) / view.scale;
+  view.scale = Math.max(0.02, Math.min(400, view.scale * factor));
+  view.ox = wx - cx / view.scale;
+  view.oy = wy - (size.h - cy) / view.scale;
+  dirty = true;
+}
+
+function screenToWorld(px, py) {
+  const h = cv.clientHeight || 600;
+  return { x: view.ox + px / view.scale, y: view.oy + (h - py) / view.scale };
+}
+function worldToScreen(x, y) {
+  const h = cv.clientHeight || 600;
+  return { x: (x - view.ox) * view.scale, y: h - (y - view.oy) * view.scale };
+}
+
+function drawGrid(w, h) {
+  if (!showGrid) return;
+  const stepWorld = view.scale > 6 ? 10 : view.scale > 1.5 ? 50 : 250;
+  const step = stepWorld * view.scale;
+  if (step < 6) return;
+  ctx.strokeStyle = "rgba(70,95,150,.13)"; ctx.lineWidth = 1;
+  ctx.beginPath();
+  const origin = worldToScreen(0, 0);
+  for (let x = origin.x % step; x < w; x += step) { ctx.moveTo(x, 0); ctx.lineTo(x, h); }
+  for (let y = origin.y % step; y < h; y += step) { ctx.moveTo(0, y); ctx.lineTo(w, y); }
+  ctx.stroke();
+}
+
+function polyline(pts) {
+  if (!pts || pts.length < 2) return;
+  ctx.beginPath();
+  const p0 = worldToScreen(pts[0][0], pts[0][1]);
+  ctx.moveTo(p0.x, p0.y);
+  for (let i = 1; i < pts.length; i++) {
+    const p = worldToScreen(pts[i][0], pts[i][1]);
+    ctx.lineTo(p.x, p.y);
+  }
+}
+
+function drawFrame() {
+  const size = resizeCanvas();
+  const w = size.w, h = size.h;
+  ctx.fillStyle = "#080d1b"; ctx.fillRect(0, 0, w, h);
+  drawGrid(w, h);
+  if (!canvasData) return;
+
+  const colorOf = {};
+  (canvasData.layers || []).forEach(l => { colorOf[l.index] = l.color || "#888"; });
+
+  ctx.strokeStyle = "#64748b"; ctx.lineWidth = 2;
+  (canvasData.outline || []).forEach(ring => { polyline(ring); ctx.closePath(); ctx.stroke(); });
+
+  if (showRats) {
+    ctx.strokeStyle = "rgba(148,163,184,.55)"; ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]); ctx.beginPath();
+    (canvasData.ratsnest || []).forEach(r => {
+      const a = worldToScreen(r[0], r[1]), b = worldToScreen(r[2], r[3]);
+      ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
+    });
+    ctx.stroke(); ctx.setLineDash([]);
+  }
+
+  (canvasData.tracks || []).forEach(t => {
+    if (!visibleLayers.has(t.layer)) return;
+    const highlight = selectedNet && t.net === selectedNet;
+    ctx.strokeStyle = highlight ? "#ffffff" : (colorOf[t.layer] || "#94a3b8");
+    ctx.lineWidth = Math.max(1.2, (t.w || 6) * view.scale);
+    ctx.globalAlpha = selectedNet ? (highlight ? 1 : 0.28) : 0.92;
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    polyline(t.pts); ctx.stroke();
+  });
+  ctx.globalAlpha = 1;
+
+  (canvasData.vias || []).forEach(v => {
+    const p = worldToScreen(v.x, v.y);
+    const r = Math.max(2, (v.d || 12) * 0.5 * view.scale);
+    ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+    ctx.fillStyle = "#fbbf24"; ctx.globalAlpha = 0.9; ctx.fill();
+    ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(1, r * 0.38), 0, Math.PI * 2);
+    ctx.fillStyle = "#080d1b"; ctx.fill(); ctx.globalAlpha = 1;
+  });
+
+  (canvasData.pads || []).forEach(pad => {
+    if (!(pad.layers || []).some(l => visibleLayers.has(l))) return;
+    const p = worldToScreen(pad.x, pad.y);
+    const r = Math.max(2, Math.min(200, (pad.r || 5) * view.scale));
+    const related = (selectedNet && pad.net === selectedNet) || (hoverPadId === pad.id);
+    ctx.globalAlpha = selectedNet && !related ? 0.35 : 1;
+    ctx.beginPath();
+    if (pad.shape === "rect") ctx.rect(p.x - r, p.y - r, r * 2, r * 2);
+    else ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+    ctx.fillStyle = (pad.drill || 0) > 0 ? "#fbbf24" : (colorOf[(pad.layers || [0])[0]] || "#e5484d");
+    ctx.fill();
+    if (pad.drill > 0) {
+      ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(1, r * 0.38), 0, Math.PI * 2);
+      ctx.fillStyle = "#080d1b"; ctx.fill();
+    }
+    if (related) {
+      ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(p.x, p.y, r + 3, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  });
+}
+
+function renderLoop() {
+  if (dirty) { dirty = false; drawFrame(); }
+  requestAnimationFrame(renderLoop);
+}
+requestAnimationFrame(renderLoop);
+window.addEventListener("resize", () => { dirty = true; });
+
+/* ---- 鼠标交互：滚轮以光标为中心缩放 / 左右键拖拽平移 / 悬停高亮 ---- */
+let dragging = false, lastX = 0, lastY = 0;
+cv.addEventListener("wheel", (ev) => {
+  ev.preventDefault();
+  const rect = cv.getBoundingClientRect();
+  const px = ev.clientX - rect.left, py = ev.clientY - rect.top;
+  const before = screenToWorld(px, py);
+  const factor = ev.deltaY < 0 ? 1.15 : 1 / 1.15;
+  view.scale = Math.max(0.02, Math.min(400, view.scale * factor));
+  const after = screenToWorld(px, py);
+  view.ox += before.x - after.x;
+  view.oy += before.y - after.y;
+  dirty = true;
+}, { passive: false });
+
+cv.addEventListener("mousedown", (ev) => {
+  dragging = true; lastX = ev.clientX; lastY = ev.clientY;
+  ev.preventDefault();
+});
+window.addEventListener("mouseup", () => { dragging = false; });
+cv.addEventListener("contextmenu", (ev) => ev.preventDefault());
+window.addEventListener("mousemove", (ev) => {
+  if (dragging) {
+    const dx = ev.clientX - lastX, dy = ev.clientY - lastY;
+    lastX = ev.clientX; lastY = ev.clientY;
+    view.ox -= dx / view.scale;
+    view.oy += dy / view.scale;
+    dirty = true;
+  }
+  const rect = cv.getBoundingClientRect();
+  if (ev.clientX >= rect.left && ev.clientX <= rect.right && ev.clientY >= rect.top && ev.clientY <= rect.bottom) {
+    const wx = view.ox + (ev.clientX - rect.left) / view.scale;
+    const wy = view.oy + (cv.clientHeight - (ev.clientY - rect.top)) / view.scale;
+    $("statMouse").textContent = wx.toFixed(1) + ", " + wy.toFixed(1) + " mil";
+    let best = -1, bestDist = 12 / view.scale;
+    (canvasData ? canvasData.pads || [] : []).forEach(pad => {
+      const d = Math.hypot(pad.x - wx, pad.y - wy);
+      if (d < bestDist) { bestDist = d; best = pad.id; }
+    });
+    if (best !== hoverPadId) { hoverPadId = best; dirty = true; }
+  }
+});
+cv.addEventListener("click", () => {
+  if (!canvasData) return;
+  const pad = (canvasData.pads || []).find(p => p.id === hoverPadId);
+  selectedNet = pad && pad.net ? (selectedNet === pad.net ? "" : pad.net) : "";
+  dirty = true;
+});
+
+function toggleDock() {
+  $("dockPanel").classList.toggle("collapsed");
+  $("dockToggle").textContent = $("dockPanel").classList.contains("collapsed") ? "◀" : "▶";
+  setTimeout(() => { dirty = true; fitView(); }, 60);
+}
+function toggleRats() { showRats = !showRats; dirty = true; }
+function toggleGrid() { showGrid = !showGrid; dirty = true; }
+function setSmooth(v) {
+  smoothEnabled = !!v;
+  const el = $("smoothEnabled"); if (el) el.checked = smoothEnabled;
+}
+
+/* ============================ 四维扇形图 ============================ */
+function donut(id, pct, color, label) {
+  const el = $(id);
+  if (!el) return;
+  const c = el.getContext("2d");
+  const w = el.width, h = el.height, cx = w / 2, cy = h / 2, r = Math.min(w, h) / 2 - 8;
+  c.clearRect(0, 0, w, h);
+  c.lineWidth = 10; c.strokeStyle = "#1e293b";
+  c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.stroke();
+  if (pct !== null && !Number.isNaN(pct)) {
+    const v = Math.max(0, Math.min(100, Number(pct)));
+    c.strokeStyle = color; c.lineCap = "round";
+    c.beginPath(); c.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * v / 100); c.stroke();
+  }
+  c.fillStyle = "#e2e8f0"; c.font = "bold 16px Segoe UI, sans-serif";
+  c.textAlign = "center"; c.textBaseline = "middle";
+  c.fillText(label, cx, cy);
+}
+
+function numOrNull(v) {
+  if (v === undefined || v === null || v === "" || Number.isNaN(Number(v))) return null;
+  return Number(v);
+}
+
+function updateDonuts(t) {
+  t = t || {};
+  const cpu = numOrNull((t.cpu || {}).total_pct !== undefined ? t.cpu.total_pct : t.cpu_process_pct);
+  const ram = numOrNull((t.ram || {}).used_pct);
+  const gpu = numOrNull((t.gpu || {}).util_pct !== undefined ? t.gpu.util_pct : t.gpu_util_pct);
+  const vram = numOrNull((t.vram || {}).used_pct);
+  donut("donutCpu", cpu, "#38bdf8", cpu === null ? "N/A" : cpu.toFixed(0) + "%");
+  donut("donutRam", ram, "#a78bfa", ram === null ? "N/A" : ram.toFixed(0) + "%");
+  const gpuTemp = numOrNull((t.gpu || {}).temp_c);
+  donut("donutGpu", gpu, "#4ade80", gpu === null ? "N/A" : gpu.toFixed(0) + "%");
+  donut("donutVram", vram, "#fbbf24", vram === null ? "N/A" : vram.toFixed(0) + "%");
+  $("donutCpuSub").textContent = cpu === null ? "N/A" : cpu.toFixed(1) + "%";
+  $("donutRamSub").textContent = ram === null ? "N/A" : ((t.ram || {}).process_mb || 0).toFixed(0) + " MB";
+  $("donutGpuSub").textContent = gpu === null ? "N/A" : (gpuTemp === null ? gpu.toFixed(0) + "%" : gpuTemp.toFixed(0) + "°C");
+  $("donutVramSub").textContent = vram === null ? "N/A" : ((t.vram || {}).process_mb || 0).toFixed(0) + " MB";
+}
+
+function updateStatusRam(t) {
+  const ram = (t || {}).ram || {}, vram = (t || {}).vram || {};
+  $("statRam").textContent = ram.process_mb !== undefined
+    ? ram.process_mb.toFixed(0) + " / " + ram.total_mb.toFixed(0) + " MB" : "N/A";
+  $("statVram").textContent = vram.total_mb !== undefined
+    ? vram.process_mb.toFixed(0) + " / " + vram.total_mb.toFixed(0) + " MB" : "N/A";
+}
+
+window.addEventListener("load", async () => {
+  refreshLicense();
+  updateDonuts(null);
+  renderStages("idle", -1);
+  $("betaCodeInput").addEventListener("keydown", (ev) => { if (ev.key === "Enter") activateCode(); });
+  // Idle telemetry: the four donuts stay live even before a routing job starts.
+  setInterval(async () => {
+    if (currentJobId) return;
+    const { data } = await apiJson("/api/telemetry", { method: "GET" });
+    const t = (data && data.telemetry) || {};
+    if (Object.keys(t).length) { lastTelemetry = t; updateDonuts(t); updateStatusRam(t); }
+  }, 1000);
+  await loadCanvas();
+  updateTitle();
+});
+</script>
+</body>
+</html>

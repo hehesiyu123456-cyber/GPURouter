@@ -1,0 +1,33 @@
+name: 布线失败 / 布线质量问题
+description: 报告布线失败、断线、DRC 违规或总线不平行问题（请附脱敏诊断包，勿上传原理图源文件）
+title: "[布线] "
+labels: ["bug", "routing"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        GPURouter 采用 MITNC-1.0（禁止一切 Claude / Anthropic 接入）。
+        请仅在 **NVIDIA GTX/RTX 独立显卡** 环境下反馈；不要上传任何板子源文件、个人路径或内测码。
+        点击侧边栏「一键复制脱敏诊断」后把文本粘贴到下方。
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: 脱敏诊断包（一键复制粘贴）
+      description: 包含版本、GPU/驱动、板子规模统计与最近日志
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expectation
+    attributes:
+      label: 期望结果与实际现象
+      description: 例如布通率、DRC 数量、总线是否平行（熨烫效果）
+    validations:
+      required: true
+  - type: dropdown
+    id: preset
+    attributes:
+      label: 使用的预设
+      options: ["humanlike（出厂默认，含总线平行熨烫）", "reference（回归基线）"]
+    validations:
+      required: false

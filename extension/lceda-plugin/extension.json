@@ -1,0 +1,68 @@
+{
+  "name": "gpurouter-lceda-plugin",
+  "uuid": "a7f3c9e21b4d486fa05c7d3e9b128f64",
+  "displayName": "GPURouter 布线桥接",
+  "description": "一键导出当前板到 GPURouter GPU 引擎，布线完成后自动写回画布并重建铺铜",
+  "version": "2.0.0-beta",
+  "publisher": "GPURouter",
+  "engines": {
+    "eda": "~3.2.0"
+  },
+  "license": "LicenseRef-MITNC-1.0",
+  "repository": {
+    "type": "github",
+    "url": "https://github.com/hehesiyu123456-cyber/GPURouter"
+  },
+  "categories": "PCB",
+  "keywords": ["autorouter", "GPU", "DFM", "PCB"],
+  "images": {
+    "logo": "./images/logo.png"
+  },
+  "activationEvents": {
+    "onStartupFinished": true
+  },
+  "isShowAtHeaderMenu": true,
+  "isAllowExternalInteractions": true,
+  "entry": "./dist/index",
+  "dependentExtensions": {},
+  "headerMenus": {
+    "pcb": [
+      {
+        "id": "gpurouter",
+        "title": "GPURouter",
+        "menuItems": [
+          {
+            "id": "sidebar",
+            "title": "呼出/固定右侧布线栏",
+            "registerFn": "openSidebar"
+          },
+          {
+            "id": "panel",
+            "title": "打开布线面板",
+            "registerFn": "openPanel"
+          },
+          {
+            "id": "dfmSafe",
+            "title": "一键 DFM-Safe 自动设规则",
+            "registerFn": "dfmSafe"
+          },
+          {
+            "id": "route",
+            "title": "全板自动布线",
+            "registerFn": "route"
+          },
+          {
+            "id": "mcpAccess",
+            "title": "AI / MCP 接入（MITNC-1.0）",
+            "registerFn": "openMcpAccess"
+          },
+          {
+            "id": "about",
+            "title": "About...",
+            "registerFn": "about"
+          }
+        ]
+      }
+    ]
+  }
+}

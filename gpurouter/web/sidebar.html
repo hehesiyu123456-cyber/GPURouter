@@ -1,0 +1,1295 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GPURouter 布线栏</title>
+<style>
+  /* ---- palette: neutral greys + one accent, light and dark ---- */
+  :root {
+    color-scheme: light;
+    --bg: #F3F3F3; --hover: #E9E9E9;
+    --surface: #FBFBFB; --surface-hover: #F3F3F3; --surface-active: #E9E9E9;
+    --stroke: #E1E1E1; --stroke-2: #D1D1D1; --track: #E5E5E5;
+    --text: #1B1B1B; --text-2: #5E5E5E; --text-3: #999999;
+    --accent: #0067C0; --accent-btn: #0067C0; --accent-btn-hover: #1975C5;
+    --accent-soft: rgba(0, 103, 192, .12); --on-accent: #FFFFFF;
+    --ok: #0F7B0F; --warn: #9D5D00; --bad: #C42B1C; --bad-soft: rgba(196, 43, 28, .08);
+    --console-bg: #FFFFFF;
+    --c-cpu: #0067C0; --c-ram: #8764B8;
+    --logo-fg: #111111; --logo-dim: #C8C8C8;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #202020; --hover: #2D2D2D;
+    --surface: #2C2C2C; --surface-hover: #353535; --surface-active: #3D3D3D;
+    --stroke: #303030; --stroke-2: #4A4A4A; --track: #3A3A3A;
+    --text: #F2F2F2; --text-2: #B4B4B4; --text-3: #858585;
+    --accent: #4CC2FF; --accent-btn: #4CC2FF; --accent-btn-hover: #6CCDFF;
+    --accent-soft: rgba(76, 194, 255, .14); --on-accent: #000000;
+    --ok: #6CCB6C; --warn: #E8B64C; --bad: #FF7266; --bad-soft: rgba(255, 114, 102, .12);
+    --console-bg: #161616;
+    --c-cpu: #4CC2FF; --c-ram: #C7A6F2;
+    --logo-fg: #F2F2F2; --logo-dim: #555555;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    width: 340px; overflow: hidden; background: var(--bg); color: var(--text);
+    font: 12px/1.45 "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  }
+  b { font-weight: 600; }
+  .hidden { display: none !important; }
+
+  .app { display: flex; flex-direction: column; height: 100%; }
+
+  /* ---- buttons: plain rectangles with a thin border, like any Windows control ---- */
+  button {
+    font: inherit; color: var(--text); background: var(--surface);
+    border: 1px solid var(--stroke-2); border-radius: 4px; height: 30px; padding: 0 10px;
+    cursor: default; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    white-space: nowrap; -webkit-user-select: none; user-select: none;
+  }
+  button svg { flex: none; }
+  button:hover:not(:disabled) { background: var(--surface-hover); }
+  button:active:not(:disabled) { background: var(--surface-active); }
+  button:disabled { color: var(--text-3); background: var(--surface); border-color: var(--stroke); }
+  button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible {
+    outline: 2px solid var(--text); outline-offset: 1px;
+  }
+  button.accent { background: var(--accent-btn); color: var(--on-accent); border-color: transparent; font-weight: 600; }
+  button.accent:hover:not(:disabled) { background: var(--accent-btn-hover); }
+  button.accent:active:not(:disabled) { background: var(--accent-btn-hover); }
+  button.accent:disabled { background: var(--track); color: var(--text-3); border-color: transparent; }
+  button.confirm { color: var(--bad); border-color: var(--bad); background: var(--bad-soft); }
+  .iconbtn { width: 30px; height: 28px; padding: 0; border: 0; background: transparent; border-radius: 4px; }
+  .iconbtn:hover:not(:disabled) { background: var(--hover); }
+  .iconbtn:active:not(:disabled) { background: var(--surface-active); }
+  .iconbtn:disabled { background: transparent; }
+  .iconbtn.on { color: var(--accent); background: var(--accent-soft); }
+  .iconbtn.close:hover { background: #C42B1C; color: #fff; }
+  .tbtn { height: 22px; padding: 0 6px; border: 0; border-radius: 3px; background: transparent; color: var(--text-2); font-size: 11.5px; }
+  .tbtn:hover { background: var(--hover); color: var(--text); }
+  .tbtn.on { color: var(--accent); background: var(--accent-soft); }
+
+  /* ---- title bar ---- */
+  .titlebar { flex: none; display: flex; align-items: center; height: 38px; padding: 0 4px 0 10px; gap: 4px; }
+  .brand { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; }
+  .brand svg { flex: none; }
+  .brand .name { font-weight: 600; font-size: 13px; letter-spacing: .2px; }
+  .brand .sub { color: var(--text-2); font-size: 11.5px; }
+  .winbtns { display: flex; align-items: center; gap: 2px; }
+  .collapse-pill {
+    height: 26px; padding: 0 7px; border: 1px solid var(--stroke-2); border-radius: 4px;
+    background: var(--surface); color: var(--text); font-size: 11.5px; gap: 3px;
+  }
+  .collapse-pill:hover { background: var(--hover); border-color: var(--accent); color: var(--accent); }
+
+  /* ---- connection strip ---- */
+  .connbar {
+    flex: none; display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px 0 10px;
+    color: var(--text-2); border-top: 1px solid var(--stroke); border-bottom: 1px solid var(--stroke);
+  }
+  .conn { display: flex; align-items: center; gap: 5px; min-width: 0; white-space: nowrap; }
+  .conn span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
+  .dot.on { background: var(--ok); }
+  .dot.busy { background: var(--accent); }
+  .guide-trigger {
+    flex: none; height: 20px; padding: 0 6px; font-size: 11px; border-radius: 3px;
+    color: var(--accent); border: 1px solid var(--accent); background: var(--accent-soft);
+  }
+  .guide-trigger:hover { background: var(--accent); color: var(--on-accent); }
+
+  /* ---- step-by-step EasyEDA plugin wizard ---- */
+  .wizard {
+    flex: none; margin: 6px 10px 2px; padding: 8px 9px; border: 1px solid var(--accent);
+    border-radius: 4px; background: var(--surface); font-size: 11.5px; line-height: 1.45;
+  }
+  .wiz-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+  .wiz-head b { color: var(--text); font-size: 12px; }
+  .wiz-steps { display: flex; flex-direction: column; gap: 5px; }
+  .wiz-step { display: flex; gap: 6px; align-items: flex-start; color: var(--text-2); }
+  .wiz-num {
+    flex: none; width: 17px; height: 17px; border-radius: 50%; background: var(--accent-soft);
+    color: var(--accent); font-weight: 600; font-size: 11px; display: inline-flex;
+    align-items: center; justify-content: center; margin-top: 1px;
+  }
+  .wiz-step.done .wiz-num { background: var(--ok); color: #fff; }
+  .wiz-step b { color: var(--text); }
+  .wiz-btns { display: flex; gap: 6px; margin-top: 6px; }
+  .wiz-btns button { flex: 1; height: 26px; font-size: 11.5px; }
+  .wiz-path {
+    margin-top: 5px; padding: 4px 6px; border: 1px solid var(--stroke); border-radius: 3px;
+    background: var(--console-bg); color: var(--text-2); font: 10.5px/14px Consolas, monospace;
+    word-break: break-all; -webkit-user-select: text; user-select: text;
+  }
+  .wiz-status { margin-top: 5px; font-size: 11.5px; color: var(--warn); font-weight: 600; }
+  .wiz-status.ok { color: var(--ok); }
+
+  /* ---- actions ---- */
+  button.small { height: 26px; padding: 0 8px; }
+  .actions { flex: none; display: grid; grid-template-columns: 1.7fr 1fr; gap: 6px; padding: 8px 10px 4px; }
+  .modebar { flex: none; display: flex; align-items: center; gap: 6px; padding: 2px 10px 4px; color: var(--text-2); font-size: 11.5px; }
+  .modebar label { flex: none; }
+  .modebar select { flex: 1; height: 26px; font-size: 11.5px; }
+
+  /* ---- MITNC-1.0 AI / MCP access drawer ---- */
+  .license-badge {
+    flex: none; margin: 6px 10px 0; padding: 5px 8px; border: 1px solid var(--stroke-2);
+    border-radius: 4px; background: var(--surface); color: var(--text-2); font-size: 11.5px;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .license-badge b { color: var(--text); font-weight: 600; }
+  .license-badge .tag { color: var(--bad); font-weight: 600; }
+  details.mcp { flex: none; margin: 4px 10px 4px; }
+  details.mcp summary {
+    list-style: none; display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 6px;
+    border-radius: 4px; color: var(--text-2); cursor: default; -webkit-user-select: none; user-select: none;
+  }
+  details.mcp summary::-webkit-details-marker { display: none; }
+  details.mcp summary:hover { background: var(--hover); }
+  .mcp-body { padding: 2px 4px 6px; }
+  .mcp-row { display: flex; gap: 6px; align-items: center; margin: 4px 0; }
+  .mcp-row button { flex: none; min-width: 104px; height: 26px; font-size: 11.5px; }
+  .mcp-row button.copied { color: var(--ok); border-color: var(--ok); }
+  .mcp-row .hint { flex: 1; min-width: 0; color: var(--text-3); font-size: 11px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mcp-preview {
+    display: block; width: 100%; max-height: 130px; overflow: auto; resize: vertical;
+    margin-top: 4px; padding: 6px; border: 1px solid var(--stroke-2); border-radius: 4px;
+    background: var(--console-bg); color: var(--text); font: 11px/16px Consolas, "Cascadia Mono", monospace;
+    -webkit-user-select: text; user-select: text; white-space: pre-wrap; overflow-wrap: anywhere;
+  }
+  .gpu-block {
+    flex: none; display: none; margin: 6px 10px 0; padding: 8px 9px; border: 1px solid var(--bad);
+    border-radius: 4px; background: var(--bad-soft); color: var(--text); font-size: 11.5px; line-height: 1.5;
+  }
+  .gpu-block b { color: var(--bad); }
+  .feedback-row { display: flex; gap: 6px; align-items: center; margin-top: 4px; }
+
+  /* ---- settings ---- */
+  details.settings { flex: none; margin: 0 10px 4px; }
+  details.settings summary {
+    list-style: none; display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 6px;
+    border-radius: 4px; color: var(--text-2); cursor: default; -webkit-user-select: none; user-select: none;
+  }
+  details.settings summary::-webkit-details-marker { display: none; }
+  details.settings summary:hover { background: var(--hover); }
+  .chev { flex: none; width: 6px; height: 6px; margin-left: 1px; margin-right: 3px;
+    border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
+    transform: rotate(-45deg); transition: transform .12s; }
+  details[open] .chev { transform: rotate(45deg); }
+  summary .summary-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); text-align: right; font-size: 11.5px; }
+  .set-grid { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; align-items: center; padding: 2px 6px 8px; }
+  .set-grid label { color: var(--text-2); }
+  select, input[type=text] {
+    font: inherit; color: var(--text); background: var(--surface); width: 100%; min-width: 0; height: 26px;
+    padding: 0 6px; border: 1px solid var(--stroke-2); border-radius: 4px;
+  }
+  input[type=text] { color: var(--text); }
+  input[type=text]::placeholder { color: var(--text-3); }
+  .set-grid .wide { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; color: var(--text-2); cursor: default; }
+  .set-grid input[type=checkbox] { margin: 0 0 0 1px; width: 14px; height: 14px; accent-color: var(--accent); }
+
+  /* ---- progress ---- */
+  .block { flex: none; padding: 8px 12px 10px; border-top: 1px solid var(--stroke); }
+  .cap { display: flex; justify-content: space-between; align-items: baseline; color: var(--text-2); }
+  .cap b { color: var(--text); font-variant-numeric: tabular-nums; }
+  .segbar { display: flex; gap: 2px; height: 6px; margin: 7px 0 8px; }
+  .seg { flex: 5 1 0; background: var(--track); border-radius: 3px; overflow: hidden; }
+  .seg > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s linear; }
+  .seg.done > i { width: 100%; }
+  .pline { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kv { display: grid; grid-template-columns: 1.35fr 1fr; column-gap: 10px; margin-top: 3px; }
+  .kv div { display: flex; gap: 6px; min-width: 0; }
+  .kv span { flex: none; color: var(--text-2); }
+  .kv b { flex: 1; min-width: 0; font-weight: 400; font-variant-numeric: tabular-nums;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* ---- resources: a number and a small history graph, nothing else ---- */
+  .metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; margin-top: 5px; }
+  .metric { min-width: 0; }
+  .metric .top { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+  .metric .name { color: var(--text-2); white-space: nowrap; }
+  .metric .value { font-weight: 600; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .metric .value small { font-weight: 400; font-size: 11px; color: var(--text-2); margin-left: 4px; }
+  .metric canvas { display: block; width: 100%; height: 20px; margin-top: 2px; }
+
+  /* ---- console: takes all the height that is left ---- */
+  .console { position: relative; flex: 1 1 auto; min-height: 110px; display: flex; flex-direction: column; border-top: 1px solid var(--stroke); }
+  .chead { flex: none; display: flex; align-items: center; gap: 2px; height: 28px; padding: 0 6px 0 12px; color: var(--text-2); }
+  .chead .title { flex: 1; }
+  .cbody {
+    flex: 1; overflow-y: auto; overflow-x: hidden; background: var(--console-bg); padding: 3px 0 6px;
+    font: 12px/18px Consolas, "Cascadia Mono", ui-monospace, "Microsoft YaHei", monospace;
+    -webkit-user-select: text; user-select: text; scrollbar-width: thin; scrollbar-color: var(--stroke-2) transparent;
+  }
+  .ln { display: flex; padding: 0 8px; white-space: pre-wrap; word-break: normal; overflow-wrap: anywhere; }
+  .ln .t { flex: none; width: 60px; color: var(--text-3); }
+  .ln .m { flex: 1; min-width: 0; }
+  .ln.lv-stage .m { color: var(--accent); font-weight: 600; }
+  .ln.lv-round .m { font-weight: 600; }
+  .ln.lv-ok .m { color: var(--ok); }
+  .ln.lv-warn .m { color: var(--warn); }
+  .ln.lv-err .m { color: var(--bad); }
+  .ln.lv-engine .m { color: var(--text-3); }
+  .ln.new { animation: line-in .13s ease-out; }
+  @keyframes line-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+  .empty { padding: 4px 8px; color: var(--text-3); }
+  .jump {
+    position: absolute; right: 12px; bottom: 10px; height: 24px; font-size: 11.5px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, .2); display: none;
+    font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  }
+
+  /* ---- results ---- */
+  .results { flex: none; padding: 8px 12px 10px; border-top: 1px solid var(--stroke); }
+  .kpis { display: grid; grid-template-columns: 1.2fr 1.25fr .8fr 1.05fr; gap: 4px; }
+  .kpi { min-width: 0; }
+  .kpi span { display: block; color: var(--text-2); font-size: 11.5px; }
+  .kpi b { display: block; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kpi b.ok { color: var(--ok); }
+  .kpi b.bad { color: var(--bad); }
+  .rnote { margin: 5px 0 8px; color: var(--text-2); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .results button { width: 100%; }
+
+  #toast {
+    position: fixed; left: 10px; right: 10px; bottom: 14px; z-index: 5; display: none; padding: 8px 10px;
+    background: var(--surface); color: var(--text); border: 1px solid var(--stroke-2); border-radius: 6px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, .18);
+  }
+
+  /* ---- collapsed fallback (only when the separate tab window is unavailable) ---- */
+  #strip { display: none; }
+  body.collapsed { width: 28px; }
+  body.collapsed .app { display: none; }
+  body.collapsed #strip {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    width: 28px; height: 120px; cursor: pointer; color: var(--text-2); background: var(--surface);
+    border: 1px solid var(--stroke-2); border-radius: 4px; font-size: 11px; letter-spacing: 1px;
+  }
+  body.collapsed #strip span { writing-mode: vertical-rl; }
+
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+<script>
+  // Apply the saved theme before anything is painted, so the window never flashes.
+  (function () {
+    // ?theme=light|dark forces a theme for this one page load (used for screenshots); otherwise the saved choice.
+    window.gpurouterThemePref = function () {
+      var forced = new URLSearchParams(location.search).get("theme");
+      if (forced === "dark" || forced === "light") return forced;
+      try { return localStorage.getItem("gpurouter.theme") || "auto"; } catch (e) { return "auto"; }
+    };
+    try {
+      var t = (window.gpurouterThemePref || function () { return "auto"; })();
+      var dark = t === "dark" || (t === "auto" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+      document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+    } catch (e) { document.documentElement.setAttribute("data-theme", "light"); }
+  })();
+</script>
+</head>
+<body>
+<div id="strip" title="点击展开 GPURouter 侧边栏">
+  <svg width="18" height="18" viewBox="0 0 9 9" aria-hidden="true" style="margin-bottom:6px;flex:none"><g fill="var(--logo-dim)"><circle cx="1.5" cy="1.5" r="0.25"/><circle cx="2.5" cy="1.5" r="0.25"/><circle cx="3.5" cy="1.5" r="0.25"/><circle cx="4.5" cy="1.5" r="0.25"/><circle cx="6.5" cy="1.5" r="0.25"/><circle cx="7.5" cy="1.5" r="0.25"/><circle cx="1.5" cy="2.5" r="0.25"/><circle cx="2.5" cy="2.5" r="0.25"/><circle cx="3.5" cy="2.5" r="0.25"/><circle cx="4.5" cy="2.5" r="0.25"/><circle cx="6.5" cy="2.5" r="0.25"/><circle cx="7.5" cy="2.5" r="0.25"/><circle cx="1.5" cy="3.5" r="0.25"/><circle cx="2.5" cy="3.5" r="0.25"/><circle cx="3.5" cy="3.5" r="0.25"/><circle cx="4.5" cy="3.5" r="0.25"/><circle cx="6.5" cy="3.5" r="0.25"/><circle cx="7.5" cy="3.5" r="0.25"/><circle cx="1.5" cy="5.5" r="0.25"/><circle cx="2.5" cy="5.5" r="0.25"/><circle cx="3.5" cy="5.5" r="0.25"/><circle cx="6.5" cy="5.5" r="0.25"/><circle cx="7.5" cy="5.5" r="0.25"/><circle cx="1.5" cy="6.5" r="0.25"/><circle cx="2.5" cy="6.5" r="0.25"/><circle cx="3.5" cy="6.5" r="0.25"/><circle cx="6.5" cy="6.5" r="0.25"/><circle cx="7.5" cy="6.5" r="0.25"/><circle cx="1.5" cy="7.5" r="0.25"/><circle cx="2.5" cy="7.5" r="0.25"/><circle cx="3.5" cy="7.5" r="0.25"/><circle cx="4.5" cy="7.5" r="0.25"/><circle cx="6.5" cy="7.5" r="0.25"/><circle cx="7.5" cy="7.5" r="0.25"/></g><g fill="var(--logo-fg)"><circle cx="5.5" cy="1.5" r="0.39"/><circle cx="5.5" cy="2.5" r="0.39"/><circle cx="5.5" cy="3.5" r="0.39"/><circle cx="1.5" cy="4.5" r="0.39"/><circle cx="2.5" cy="4.5" r="0.39"/><circle cx="3.5" cy="4.5" r="0.39"/><circle cx="4.5" cy="4.5" r="0.39"/><circle cx="5.5" cy="4.5" r="0.39"/><circle cx="6.5" cy="4.5" r="0.39"/><circle cx="7.5" cy="4.5" r="0.39"/><circle cx="4.5" cy="5.5" r="0.39"/><circle cx="5.5" cy="5.5" r="0.39"/><circle cx="4.5" cy="6.5" r="0.39"/><circle cx="5.5" cy="6.5" r="0.39"/><circle cx="5.5" cy="7.5" r="0.39"/></g></svg>
+  <span>展开</span>
+</div>
+<main class="app">
+
+  <header class="titlebar">
+    <div class="brand">
+      <svg class="brand-logo" width="22" height="22" viewBox="0 0 9 9" role="img" aria-label="Brand Logo"><g fill="var(--logo-dim)"><circle cx="1.5" cy="1.5" r="0.25"/><circle cx="2.5" cy="1.5" r="0.25"/><circle cx="3.5" cy="1.5" r="0.25"/><circle cx="4.5" cy="1.5" r="0.25"/><circle cx="6.5" cy="1.5" r="0.25"/><circle cx="7.5" cy="1.5" r="0.25"/><circle cx="1.5" cy="2.5" r="0.25"/><circle cx="2.5" cy="2.5" r="0.25"/><circle cx="3.5" cy="2.5" r="0.25"/><circle cx="4.5" cy="2.5" r="0.25"/><circle cx="6.5" cy="2.5" r="0.25"/><circle cx="7.5" cy="2.5" r="0.25"/><circle cx="1.5" cy="3.5" r="0.25"/><circle cx="2.5" cy="3.5" r="0.25"/><circle cx="3.5" cy="3.5" r="0.25"/><circle cx="4.5" cy="3.5" r="0.25"/><circle cx="6.5" cy="3.5" r="0.25"/><circle cx="7.5" cy="3.5" r="0.25"/><circle cx="1.5" cy="5.5" r="0.25"/><circle cx="2.5" cy="5.5" r="0.25"/><circle cx="3.5" cy="5.5" r="0.25"/><circle cx="6.5" cy="5.5" r="0.25"/><circle cx="7.5" cy="5.5" r="0.25"/><circle cx="1.5" cy="6.5" r="0.25"/><circle cx="2.5" cy="6.5" r="0.25"/><circle cx="3.5" cy="6.5" r="0.25"/><circle cx="6.5" cy="6.5" r="0.25"/><circle cx="7.5" cy="6.5" r="0.25"/><circle cx="1.5" cy="7.5" r="0.25"/><circle cx="2.5" cy="7.5" r="0.25"/><circle cx="3.5" cy="7.5" r="0.25"/><circle cx="4.5" cy="7.5" r="0.25"/><circle cx="6.5" cy="7.5" r="0.25"/><circle cx="7.5" cy="7.5" r="0.25"/></g><g fill="var(--logo-fg)"><circle cx="5.5" cy="1.5" r="0.39"/><circle cx="5.5" cy="2.5" r="0.39"/><circle cx="5.5" cy="3.5" r="0.39"/><circle cx="1.5" cy="4.5" r="0.39"/><circle cx="2.5" cy="4.5" r="0.39"/><circle cx="3.5" cy="4.5" r="0.39"/><circle cx="4.5" cy="4.5" r="0.39"/><circle cx="5.5" cy="4.5" r="0.39"/><circle cx="6.5" cy="4.5" r="0.39"/><circle cx="7.5" cy="4.5" r="0.39"/><circle cx="4.5" cy="5.5" r="0.39"/><circle cx="5.5" cy="5.5" r="0.39"/><circle cx="4.5" cy="6.5" r="0.39"/><circle cx="5.5" cy="6.5" r="0.39"/><circle cx="5.5" cy="7.5" r="0.39"/></g></svg>
+      <span class="name">GPURouter</span><span class="sub">布线栏</span>
+    </div>
+    <div class="winbtns">
+      <button class="iconbtn" id="topBtn" title="窗口置顶" aria-label="窗口置顶"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg></button>
+      <button class="collapse-pill" id="collapseBtn" title="收起到屏幕右侧边栏" aria-label="收起到侧边栏"><span>收起</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m13 17 5-5-5-5"/><path d="m6 17 5-5-5-5"/></svg></button>
+      <button class="iconbtn close" id="quitBtn" title="关闭" aria-label="关闭"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+    </div>
+  </header>
+
+  <div class="connbar">
+    <span class="conn"><i class="dot" id="engineDot"></i><span id="engineText">引擎</span></span>
+    <span class="conn" style="flex:1"><i class="dot" id="lcedaDot"></i><span id="projectLabel" style="flex:1" title="">嘉立创 EDA 未连接</span></span>
+    <button class="guide-trigger" id="guideBtn" title="打开嘉立创 EDA 插件一步步安装指引">插件指引</button>
+  </div>
+
+  <section class="wizard hidden" id="pluginWizard" aria-label="嘉立创 EDA 插件安装指引">
+    <div class="wiz-head">
+      <b>嘉立创 EDA 插件安装指引（3 步）</b>
+      <button class="tbtn" id="wizCloseBtn" title="收起指引">收起</button>
+    </div>
+    <div class="wiz-steps">
+      <div class="wiz-step" id="wizStep1"><span class="wiz-num">1</span><div>打开<b>嘉立创 EDA 专业版</b> → 顶部菜单进入「<b>扩展管理器</b>」</div></div>
+      <div class="wiz-step" id="wizStep2"><span class="wiz-num">2</span><div>点击扩展管理器左下角「<b>导入</b>」，选中本机自带的 <b>gpurouter-lceda-plugin.eext</b></div></div>
+      <div class="wiz-step" id="wizStep3"><span class="wiz-num">3</span><div>在「已安装 → 配置」勾选「<b>允许外部交互</b>」，打开 PCB 工程即可自动连通</div></div>
+    </div>
+    <div class="wiz-btns">
+      <button class="accent" id="wizOpenFolderBtn" title="在资源管理器中高亮选中 .eext 插件文件">打开插件文件夹</button>
+      <button id="wizCopyPathBtn" title="复制 .eext 完整路径，在导入窗口直接粘贴回车">复制插件路径</button>
+    </div>
+    <div class="wiz-path" id="wizEextPath">正在定位插件包...</div>
+    <div class="wiz-status" id="wizConnStatus">等待连接嘉立创 EDA 专业版...</div>
+  </section>
+
+  <div class="actions">
+    <button id="startBtn" class="accent" disabled title="从嘉立创 EDA 拉取当前板图并开始布线"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 1.5v9l8-4.5z" fill="currentColor"/></svg>开始布线</button>
+    <button id="stopBtn" disabled title="请求安全停止：不再自动回写，引擎任务自然收尾"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="2" width="8" height="8" rx="1" fill="currentColor"/></svg>停止</button>
+    <button id="dfmBtn" class="small" disabled title="读取当前板图，按板厂工艺能力自动设置布线规则">DFM-Safe 设规则</button>
+    <button id="ripupBtn" class="small" disabled title="清除当前板图上的布线和过孔，锁定对象会保留">清线</button>
+  </div>
+
+  <div class="modebar">
+    <label for="modeSel">布线模式</label>
+    <select id="modeSel" title="humanlike=像人布（出厂默认含总线平行熨烫）；reference=标准参照基线">
+      <option value="humanlike" selected>像人布 · 总线平行熨烫（出厂推荐）</option>
+      <option value="reference">标准参照（回归基线）</option>
+    </select>
+  </div>
+
+  <div class="gpu-block" id="gpuBlock" role="alert">
+    <b>需要 NVIDIA 独立显卡（GTX / RTX）</b><br>
+    <span id="gpuBlockMsg">GPURouter 为 NVIDIA GPU 原生重算引擎，当前版本仅支持 NVIDIA 独立显卡（GTX/RTX）；本版本不提供 CPU 回退。</span>
+    <div class="feedback-row">
+      <button class="small" id="feedbackCopyBtn">一键复制脱敏诊断</button>
+      <button class="small" id="feedbackIssueBtn">GitHub 反馈</button>
+    </div>
+  </div>
+
+  <div class="license-badge" id="mcpLicenseBadge" title="MITNC-1.0 (MIT + NO CLAUDE License)">
+    <b>MITNC-1.0</b><span class="tag">禁止一切 Claude / Anthropic 接入</span>
+  </div>
+
+  <details class="mcp" id="mcpAccess">
+    <summary><i class="chev"></i>AI / MCP 接入<span class="summary-text" id="mcpStatusText">独立标准 MCP Server</span></summary>
+    <div class="mcp-body">
+      <div class="mcp-row"><button id="mcpCopyCli" class="small" data-mcp-copy="cli">一键复制 CLI 命令</button><span class="hint" id="mcpCliHint">Codex CLI + 通用 stdio</span></div>
+      <div class="mcp-row"><button id="mcpCopyJson" class="small" data-mcp-copy="json">一键复制 JSON 配置</button><span class="hint">Cursor / Windsurf / Trae / WorkBuddy / Cherry Studio</span></div>
+      <div class="mcp-row"><button id="mcpCopyGuide" class="small" data-mcp-copy="guide">一键复制 AI 调用方法</button><span class="hint">中文调用手册 + MITNC-1.0 声明</span></div>
+      <textarea class="mcp-preview" id="mcpPreview" readonly spellcheck="false" aria-label="MCP 接入内容预览"></textarea>
+    </div>
+  </details>
+
+  <details class="settings" id="settings">
+    <summary><i class="chev"></i>设置<span class="summary-text" id="settingsSummary"></span></summary>
+    <div class="set-grid">
+      <label for="speedSel">模式</label>
+      <select id="speedSel"><option value="quality" selected>精布优先</option><option value="speed">速度优先</option></select>
+      <label for="cornerSel">拐角</label>
+      <select id="cornerSel"><option value="45" selected>45°</option><option value="90">0° / 90°</option></select>
+      <label for="rulesSel">规则</label>
+      <select id="rulesSel"><option value="follow" selected>跟随嘉立创</option><option value="custom">自定义覆盖</option><option value="csv">导入约束文件</option></select>
+      <label for="themeSel">主题</label>
+      <select id="themeSel"><option value="auto" selected>跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select>
+      <input type="text" id="rulePath" class="wide" placeholder="规则 JSON 或约束 CSV 的路径" title="规则文件路径">
+      <label class="wide"><input type="checkbox" id="autoPush" checked>完成后自动回写画布并重铺铜</label>
+    </div>
+  </details>
+
+  <section class="block">
+    <div class="cap"><span>布线进度</span><b id="overallPct">--</b></div>
+    <div class="segbar" id="stagePips"></div>
+    <div class="pline" id="stageName">空闲 · 在嘉立创 EDA 打开 PCB 后点「开始布线」</div>
+    <div class="kv">
+      <div><span>当前网络</span><b id="net">--</b></div>
+      <div><span>冲突</span><b id="conflicts">--</b></div>
+      <div><span>本轮飞线</span><b id="ab">-- / --</b></div>
+      <div><span>速率</span><b id="rate">--</b></div>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="cap"><span>资源占用</span></div>
+    <div class="metrics" id="metrics"></div>
+  </section>
+
+  <section class="console">
+    <div class="chead">
+      <span class="title">输出</span>
+      <button class="tbtn" id="rawBtn" title="显示引擎的原始输出行">原始输出</button>
+      <button class="tbtn" id="clearBtn" title="清空输出">清空</button>
+      <button class="tbtn" id="copyBtn" title="复制全部输出">复制</button>
+    </div>
+    <div class="cbody" id="cmdLog" tabindex="0"></div>
+    <button class="jump" id="jumpBtn">回到底部</button>
+  </section>
+
+  <footer class="results">
+    <div class="kpis">
+      <div class="kpi"><span>布通率</span><b id="resRate">--</b></div>
+      <div class="kpi"><span>已布线</span><b id="resTasks">--</b></div>
+      <div class="kpi"><span>过孔</span><b id="resVias">--</b></div>
+      <div class="kpi" title="Clearance / Dangling Copper / SES 警告"><span>DRC</span><b id="resDrc">--</b></div>
+    </div>
+    <div class="rnote" id="nativeDrc">尚未布线</div>
+    <button id="pushBtn" disabled title="把布线结果写回嘉立创画布并重建铺铜">回写画布 + 重铺铜</button>
+  </footer>
+
+</main>
+<div id="toast" role="status"></div>
+
+<script>
+"use strict";
+(function () {
+  // ---- configuration ---------------------------------------------------
+  const BASE = (function () {
+    if (/^https?:$/.test(location.protocol)) return location.origin;
+    const m = location.search.match(/[?&]port=(\d+)/);
+    return "http://127.0.0.1:" + (m ? m[1] : "8765");
+  })();
+  const POLL_MS = 500;
+  // After this many consecutive LCEDA detection failures, back off the probe
+  // to 30 s so a broken easyeda.exe cannot spawn a child (and an error dialog)
+  // every few seconds.  A single success resets the counter to normal cadence.
+  const EDA_FAIL_BACKOFF_THRESHOLD = 3;
+  const EDA_FAIL_BACKOFF_MS = 4000;
+  // Stage weights mirror gpurouter.telemetry.STAGES (sum = 1.0).
+  const STAGE_WEIGHT = { load: 0.05, constraints: 0.05, fanout: 0.10, pathfinder: 0.55, smooth: 0.15, drc: 0.10 };
+  const STAGE_LABEL = {
+    load: "读取板图", constraints: "生成约束", fanout: "高密扇出", pathfinder: "GPU 寻路",
+    smooth: "顺滑与优化", drc: "DRC 终审", done: "已完成", idle: "空闲",
+  };
+  // label, unit of the number shown, colour, and how to read it from /api/telemetry
+  const GAUGE_DEFS = [
+    { key: "cpu", label: "CPU", colorVar: "--c-cpu" },
+    { key: "ram", label: "内存 · 本程序", colorVar: "--c-ram" },
+    { key: "gpu", label: "GPU", colorVar: "--c-cpu" },
+    { key: "vram", label: "显存 · 本程序", colorVar: "--c-ram" },
+  ];
+  const HISTORY = 90;          // samples kept per metric (one per second)
+
+  const $ = (id) => document.getElementById(id);
+  const num = (v, d) => { const x = Number(v); return Number.isFinite(x) ? x : (d || 0); };
+  const fmtInt = (n) => Math.round(num(n)).toLocaleString("en-US");
+  const pad = (n) => String(n).padStart(2, "0");
+  const clock = (sec) => { const d = new Date(sec * 1000); return pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds()); };
+  function dur(sec) {
+    const s = Math.max(0, Math.round(num(sec)));
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+    if (h) return h + " 小时 " + m + " 分";
+    if (m) return m + " 分 " + r + " 秒";
+    return r + " 秒";
+  }
+  // [number, unit] for a megabyte count: "331" "MB", or "1.20" "GB" once it is large enough
+  const mbParts = (mb) => {
+    const v = num(mb);
+    if (v >= 1024) { const gb = v / 1024; return [gb >= 10 ? gb.toFixed(1) : gb.toFixed(2), "GB"]; }
+    return [fmtInt(v), "MB"];
+  };
+
+  function showToast(msg) {
+    const t = $("toast");
+    t.textContent = String(msg); t.style.display = "block";
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => { t.style.display = "none"; }, 5000);
+  }
+
+  let inFlight = {};
+  function api(method, path, body, key) {
+    if (key) {                                   // one request per endpoint at a time
+      if (inFlight[key]) return Promise.resolve(null);
+      inFlight[key] = true;
+    }
+    const opt = { method: method, headers: { "Accept": "application/json" } };
+    if (body !== undefined) { opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
+    return fetch(BASE + path, opt).then((r) => r.text().then((t) => {
+      try { return JSON.parse(t); } catch (e) { return { ok: false, message: t.slice(0, 300) }; }
+    })).catch((e) => ({ ok: false, message: String(e) })).then((r) => { if (key) delete inFlight[key]; return r; });
+  }
+
+  // ---- theme -------------------------------------------------------------
+  const mqDark = window.matchMedia("(prefers-color-scheme: dark)");
+  function applyTheme() {
+    const t = window.gpurouterThemePref();
+    const dark = t === "dark" || (t === "auto" && mqDark.matches);
+    document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+    $("themeSel").value = t;
+    redrawCharts();
+  }
+  $("themeSel").addEventListener("change", () => {
+    try { localStorage.setItem("gpurouter.theme", $("themeSel").value); } catch (e) { /* no storage */ }
+    applyTheme();
+  });
+  mqDark.addEventListener("change", applyTheme);
+
+  // ---- pywebview bridge (absent in a plain browser) ----------------------
+  const pyApi = () => (window.pywebview && window.pywebview.api) ? window.pywebview.api : null;
+  function callPy(name) {
+    const bridge = pyApi();
+    if (!bridge || typeof bridge[name] !== "function") {
+      showToast("此操作需要用 GPURouter 桌面壳启动。");
+      return;
+    }
+    try {
+      Promise.resolve(bridge[name]()).then((r) => {
+        if (r && r.path) state.collapsedBy = r.path;
+        if (r && typeof r.topmost === "boolean") setTopmost(r.topmost);
+      }).catch((e) => showToast("窗口操作失败：" + e));
+    } catch (e) { showToast("窗口操作失败：" + e); }
+  }
+  function setTopmost(on) {
+    state.topmost = !!on;
+    $("topBtn").classList.toggle("on", state.topmost);
+    $("topBtn").title = state.topmost ? "取消窗口置顶" : "窗口置顶";
+  }
+  $("collapseBtn").addEventListener("click", () => callPy("collapse"));
+  $("topBtn").addEventListener("click", () => callPy("toggleTopmost"));
+  $("quitBtn").addEventListener("click", () => callPy("quit"));
+  $("strip").addEventListener("click", () => callPy("expand"));
+  window.gpurouterSetCollapsed = (collapsed) => { document.body.classList.toggle("collapsed", !!collapsed); };
+  window.addEventListener("pywebviewready", () => {
+    const bridge = pyApi();
+    if (bridge && typeof bridge.layout === "function") {
+      bridge.layout().then((r) => {
+        if (r && typeof r.topmost === "boolean") setTopmost(r.topmost);
+        if (r && r.collapsedBy) state.collapsedBy = r.collapsedBy;
+      }).catch(() => {});
+    }
+  });
+
+  const state = {
+    project: "", jobId: "", jobFromSide: false, jobFinished: false, flushLeft: 0,
+    stopped: false, pushed: false, pollTick: 0, lastStatus: null, lastSeq: 0,
+    engineOk: null, edaOk: null, gpuName: "", dfm: null, collapsedBy: "none", topmost: true,
+    edaFailCount: 0, edaProbeAt: 0, eextPath: "", wizardDismissed: false,
+    history: { cpu: [], ram: [], gpu: [], vram: [] }, armTimer: 0,
+  };
+
+  // ---- step-by-step EasyEDA plugin wizard -------------------------------
+  function setWizardOpen(open) {
+    $("pluginWizard").classList.toggle("hidden", !open);
+  }
+  function updateWizardConnection(connected, project) {
+    const st = $("wizConnStatus");
+    const s3 = $("wizStep3");
+    if (connected) {
+      st.textContent = project ? ("已连接到嘉立创 EDA 专业版 · " + project) : "已连接到嘉立创 EDA 专业版（请打开 PCB 工程）";
+      st.classList.add("ok");
+      s3.classList.add("done");
+      if (!$("pluginWizard").classList.contains("hidden") && project) {
+        setTimeout(() => setWizardOpen(false), 1800);
+      }
+    } else {
+      st.textContent = "等待连接嘉立创 EDA 专业版（导入插件后自动检测）...";
+      st.classList.remove("ok");
+      s3.classList.remove("done");
+      if (!state.wizardDismissed) setWizardOpen(true);
+    }
+  }
+  function loadEextInfo() {
+    api("GET", "/api/plugin/eext-info").then((r) => {
+      if (r && r.ok && r.path) {
+        state.eextPath = String(r.path);
+        $("wizEextPath").textContent = state.eextPath;
+      } else {
+        $("wizEextPath").textContent = "未找到插件文件，请检查安装目录 plugin\\gpurouter-lceda-plugin.eext";
+      }
+    });
+  }
+  $("guideBtn").addEventListener("click", () => {
+    const isHidden = $("pluginWizard").classList.contains("hidden");
+    if (isHidden) { state.wizardDismissed = false; loadEextInfo(); }
+    else { state.wizardDismissed = true; }
+    setWizardOpen(isHidden);
+  });
+  $("wizCloseBtn").addEventListener("click", () => {
+    state.wizardDismissed = true;
+    setWizardOpen(false);
+  });
+  $("wizOpenFolderBtn").addEventListener("click", () => {
+    api("POST", "/api/plugin/open-folder", {}).then((r) => {
+      if (r && r.ok) showToast("已在资源管理器中定位插件文件 gpurouter-lceda-plugin.eext");
+      else showToast("打开插件文件夹失败：" + ((r && r.message) || "请手动前往安装目录 plugin 文件夹"));
+    });
+  });
+  $("wizCopyPathBtn").addEventListener("click", () => {
+    if (!state.eextPath) { showToast("插件路径尚未就绪"); return; }
+    mcpWriteClipboard(state.eextPath).then((ok) => {
+      if (ok !== false) {
+        const prev = $("wizCopyPathBtn").textContent;
+        $("wizCopyPathBtn").textContent = "已复制路径";
+        setTimeout(() => { $("wizCopyPathBtn").textContent = prev; }, 1600);
+      } else { showToast("请直接从下方框内复制路径"); }
+    });
+  });
+
+  // ---- console: lines appear one at a time, newest at the bottom ---------
+  const cons = {
+    body: $("cmdLog"), events: [], queue: [], last: 0, follow: true, raw: false,
+    push(ev, instant) {
+      if (instant) { this.render(ev, false); return; }
+      this.queue.push(ev);
+    },
+    local(level, text) { this.push({ t: Date.now() / 1000, level: level, text: String(text) }, false); },
+    pump() {
+      if (!this.queue.length) return;
+      const n = this.queue.length;                 // never fall behind a busy engine
+      const gap = n > 200 ? 0 : n > 40 ? 20 : n > 10 ? 45 : 110;
+      const now = performance.now();
+      if (now - this.last < gap) return;
+      this.last = now;
+      this.render(this.queue.shift(), true);
+    },
+    visible(ev) { return ev.level !== "engine" || this.raw; },
+    row(ev, animate) {
+      const el = document.createElement("div");
+      el.className = "ln lv-" + ev.level + (animate ? " new" : "");
+      const t = document.createElement("span"); t.className = "t"; t.textContent = clock(ev.t);
+      const m = document.createElement("span"); m.className = "m"; m.textContent = ev.text;
+      el.appendChild(t); el.appendChild(m);
+      return el;
+    },
+    render(ev, animate) {
+      this.events.push(ev);
+      const waiting = this.body.querySelector(".empty");   // "等待布线任务" goes with the first real line
+      if (waiting) waiting.remove();
+      if (this.events.length > 600) this.events.splice(0, this.events.length - 600);
+      if (!this.visible(ev)) return;
+      this.body.appendChild(this.row(ev, animate));
+      this.trim();
+    },
+    trim() {
+      while (this.body.children.length > 600) this.body.removeChild(this.body.firstChild);
+      if (this.follow) this.body.scrollTop = this.body.scrollHeight;
+    },
+    redraw() {
+      this.body.textContent = "";
+      const frag = document.createDocumentFragment();
+      for (const ev of this.events) if (this.visible(ev)) frag.appendChild(this.row(ev, false));
+      this.body.appendChild(frag);
+      if (!this.events.length) this.body.appendChild(this.placeholder());
+      if (this.follow) this.body.scrollTop = this.body.scrollHeight;
+    },
+    placeholder() {
+      const el = document.createElement("div");
+      el.className = "empty"; el.textContent = "等待布线任务";
+      return el;
+    },
+    text() { return this.events.filter((ev) => this.visible(ev)).map((ev) => clock(ev.t) + "  " + ev.text).join("\n"); },
+  };
+  cons.body.appendChild(cons.placeholder());
+  setInterval(() => cons.pump(), 20);
+  cons.body.addEventListener("scroll", () => {
+    const atBottom = cons.body.scrollTop + cons.body.clientHeight >= cons.body.scrollHeight - 6;
+    cons.follow = atBottom;
+    $("jumpBtn").style.display = atBottom ? "none" : "inline-flex";
+  });
+  $("jumpBtn").addEventListener("click", () => {
+    cons.follow = true; cons.body.scrollTop = cons.body.scrollHeight;
+    $("jumpBtn").style.display = "none";
+  });
+  $("rawBtn").addEventListener("click", () => {
+    cons.raw = !cons.raw;
+    $("rawBtn").classList.toggle("on", cons.raw);
+    cons.redraw();
+  });
+  $("clearBtn").addEventListener("click", () => { cons.events = []; cons.queue = []; cons.redraw(); });
+  $("copyBtn").addEventListener("click", () => {
+    const text = cons.text();
+    const fallback = () => {
+      const ta = document.createElement("textarea");
+      ta.value = text; document.body.appendChild(ta); ta.select();
+      try { document.execCommand("copy"); } catch (e) { /* ignore */ }
+      document.body.removeChild(ta);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).catch(fallback);
+    } else { fallback(); }
+  });
+
+  // ---- resources: number + one-minute history ----------------------------
+  function buildMetrics() {
+    $("metrics").innerHTML = GAUGE_DEFS.map((g) =>
+      '<div class="metric"><div class="top"><span class="name" id="name-' + g.key + '">' + g.label + '</span>' +
+      '<span class="value" id="val-' + g.key + '">--</span></div>' +
+      '<canvas id="spark-' + g.key + '" height="20"></canvas></div>').join("");
+  }
+  function drawSpark(canvas, values, color) {
+    const dpr = window.devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h) return;
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    }
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    if (values.length < 2) return;
+    const step = w / (HISTORY - 1);
+    const n = values.length;
+    const pts = values.map((v, i) => [w - (n - 1 - i) * step, h - 1 - (h - 2) * Math.min(1, Math.max(0, v / 100))]);
+    ctx.beginPath(); ctx.moveTo(pts[0][0], h);
+    for (const p of pts) ctx.lineTo(p[0], p[1]);
+    ctx.lineTo(pts[n - 1][0], h); ctx.closePath();
+    ctx.fillStyle = color; ctx.globalAlpha = 0.14; ctx.fill(); ctx.globalAlpha = 1;
+    ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+    for (const p of pts) ctx.lineTo(p[0], p[1]);
+    ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.stroke();
+  }
+  function setMetricLabel(key, text) {
+    const el = $("name-" + key);
+    if (el && el.textContent !== text) el.textContent = text;
+  }
+  function pushHistory(key, pct) { const h = state.history[key]; h.push(pct); if (h.length > HISTORY) h.shift(); }
+  function redrawCharts() {
+    for (const g of GAUGE_DEFS) {
+      const c = $("spark-" + g.key);
+      if (c) drawSpark(c, state.history[g.key], getComputedStyle(document.documentElement).getPropertyValue(g.colorVar).trim());
+    }
+  }
+  function applyTelemetry(t) {
+    if (!t) return;
+    const cpu = t.cpu || {}, ram = t.ram || {}, gpu = t.gpu || {}, vram = t.vram || {};
+    if (gpu.device_name && String(gpu.device_name) !== state.gpuName) {
+      state.gpuName = String(gpu.device_name);
+      if (state.engineOk) $("engineText").textContent = "引擎 · " + state.gpuName;
+    }
+
+    const cpuPct = cpu.total_pct != null ? num(cpu.total_pct) : num(cpu.process_pct);
+    pushHistory("cpu", cpuPct);
+    $("val-cpu").innerHTML = Math.round(cpuPct) + "%" +
+      (num(cpu.process_pct) >= 0.5 ? "<small>本程序 " + Math.round(num(cpu.process_pct)) + "%</small>" : "");
+
+    const ramTotal = num(ram.total_mb), ramProc = num(ram.process_mb);
+    pushHistory("ram", ramTotal > 0 ? ramProc / ramTotal * 100 : 0);
+    const rp = mbParts(ramProc);
+    $("val-ram").innerHTML = rp[0] + "<small>" + rp[1] + "</small>";
+
+    const gpuPct = gpu.available === false ? 0 : num(gpu.util_pct != null ? gpu.util_pct : gpu.utilization_pct);
+    pushHistory("gpu", gpuPct);
+    $("val-gpu").innerHTML = (gpu.available === false ? "--" : Math.round(gpuPct) + "%") +
+      (gpu.temp_c != null ? "<small>" + Math.round(num(gpu.temp_c)) + " °C</small>" : "");
+
+    // Windows only reports this process's share of video memory on some drivers; when it
+    // reports nothing, show what the whole card has in use and say so in the label.
+    const vrTotal = num(vram.total_mb);
+    const vrProc = vram.process_mb != null ? num(vram.process_mb) : 0;
+    const ownShare = vrProc > 0;
+    const vrUsed = ownShare ? vrProc
+      : (vrTotal > 0 && vram.used_pct != null ? vrTotal * num(vram.used_pct) / 100 : num(vram.used_mb));
+    pushHistory("vram", vrTotal > 0 ? vrUsed / vrTotal * 100 : 0);
+    const vp = mbParts(vrUsed);
+    $("val-vram").innerHTML = vrUsed > 0 ? vp[0] + "<small>" + vp[1] + "</small>" : "--";
+    setMetricLabel("vram", ownShare ? "显存 · 本程序" : "显存 · 全部占用");
+    redrawCharts();
+  }
+
+  // ---- job log -----------------------------------------------------------
+  function ingestLog(s) {
+    const evs = Array.isArray(s.log_events) ? s.log_events : null;
+    if (evs) {
+      const catchUp = state.lastSeq === 0 && evs.length > 20;   // joined a job in progress: show its past at once
+      for (const ev of evs) {
+        if (!ev || typeof ev !== "object") continue;
+        const seq = num(ev.seq);
+        if (seq && seq <= state.lastSeq) continue;
+        if (seq) state.lastSeq = seq;
+        const t = num(ev.t);
+        cons.push({ t: t > 0 ? t : Date.now() / 1000, level: ev.level || "info",
+          text: String(ev.text == null ? "" : ev.text) }, catchUp);
+      }
+      return;
+    }
+    // An older server only has the plain text tail: show whichever lines are new.
+    const tail = Array.isArray(s.log_tail) ? s.log_tail : null;
+    if (!tail) return;
+    const prev = state.prevTail || [];
+    let i = 0;
+    while (i < prev.length && i < tail.length && prev[i] === tail[i]) i += 1;
+    const fresh = i === prev.length ? tail.slice(i) : tail.slice();
+    state.prevTail = tail;
+    for (const text of fresh) {
+      if (text) cons.push({ t: Date.now() / 1000, level: "info", text: String(text) }, false);
+    }
+  }
+
+  // ---- progress ----------------------------------------------------------
+  function stageSegments(stages) {
+    const box = $("stagePips");
+    const names = Array.isArray(stages) && stages.length ? stages : Object.keys(STAGE_WEIGHT);
+    if (box.children.length !== names.length) {
+      box.textContent = "";
+      for (const name of names) {
+        const seg = document.createElement("div");
+        seg.className = "seg";
+        seg.title = STAGE_LABEL[name] || name;
+        seg.style.flexGrow = String(Math.round((STAGE_WEIGHT[name] || 1) * 100));
+        seg.appendChild(document.createElement("i"));
+        box.appendChild(seg);
+      }
+    }
+    return Array.from(box.children);
+  }
+
+  function resetResults() {
+    $("resRate").textContent = "--";
+    $("resTasks").textContent = "--";
+    $("resVias").textContent = "--";
+    $("resDrc").textContent = "--";
+    $("resDrc").className = "";
+    $("nativeDrc").textContent = "尚未布线";
+  }
+
+  function renderResults(s) {
+    const drc = s.drc || {}, r = s.result || {};
+    $("resRate").textContent = s.completion_pct != null ? num(s.completion_pct).toFixed(1) + "%" : "--";
+    const rt = r.routed_tasks != null ? r.routed_tasks : s.routed_tasks;
+    const tt = r.total_tasks != null ? r.total_tasks : s.total_tasks;
+    $("resTasks").textContent = num(tt) > 0 ? fmtInt(rt) + " / " + fmtInt(tt) : "--";
+    $("resVias").textContent = r.vias != null ? fmtInt(r.vias) : "--";
+    const el = $("resDrc");
+    el.className = "";
+    if (s.state === "error") {
+      $("nativeDrc").textContent = "布线失败：" + String(s.error || "未知错误");
+      return;
+    }
+    if (drc.available === false) {
+      el.textContent = "不可用";
+      $("nativeDrc").textContent = "ExactDRC：" + String(drc.reason || "本次结果不可用");
+      return;
+    }
+    if (drc.counts && drc.sub_counts) {
+      const ce = num(drc.clearance_error != null ? drc.clearance_error : drc.counts["Clearance Error"]);
+      const dc = num(drc.dangling_copper != null ? drc.dangling_copper : drc.sub_counts["Dangling Copper"]);
+      const w = num(drc.warnings);
+      el.textContent = ce + " / " + dc + " / " + w;
+      // Green only when the whole DRC passed; red lines clean but something else
+      // open (e.g. pins left for copper pours) stays neutral, never green.
+      el.className = (ce !== 0 || dc !== 0 || w !== 0) ? "bad" : (drc.passed === true ? "ok" : "");
+      $("nativeDrc").textContent = "ExactDRC Clearance " + ce + " · Dangling " + dc + " · SES 警告 " + w +
+        (num(drc.unconnected_pin) > 0 ? " · 未连接引脚 " + fmtInt(drc.unconnected_pin) : "");
+    } else {
+      el.textContent = "--";
+      $("nativeDrc").textContent = "ExactDRC 结果不可用";
+    }
+  }
+
+  function applyStatus(s) {
+    if (!s || !s.ok) return;
+    state.lastStatus = s;
+    ingestLog(s);
+
+    const p = s.progress || {};
+    const routing = s.state === "routing" || s.state === "queued";
+    const finished = s.state === "done" || s.state === "error";
+    const phase = finished ? (s.state === "done" ? "done" : "error") : (routing ? String(p.phase || s.stage || "") : "idle");
+
+    $("engineDot").className = "dot " + (routing ? "busy" : (state.engineOk === false ? "" : "on"));
+
+    const overall = num(p.overall_pct != null ? p.overall_pct : s.completion_pct);
+    $("overallPct").textContent = routing ? overall.toFixed(1) + "%"
+      : (s.state === "done" ? overall.toFixed(1) + "%" : "--");
+
+    const segs = stageSegments(p.stages);
+    const idx = num(p.stage_index);
+    segs.forEach((seg, i) => {
+      const fill = seg.firstChild;
+      if (i < idx) { seg.classList.add("done"); fill.style.width = "100%"; }
+      else {
+        seg.classList.remove("done");
+        fill.style.width = (i === idx && routing ? Math.min(100, Math.max(0, num(p.stage_pct))) : 0) + "%";
+      }
+    });
+
+    let line;
+    if (phase === "done") line = "布线完成 · 用时 " + dur(s.elapsed_sec);
+    else if (phase === "error") line = "布线失败：" + String(s.error || "未知错误");
+    else if (phase === "idle") line = state.jobId ? "排队中" : "空闲 · 在嘉立创 EDA 打开 PCB 后点「开始布线」";
+    else {
+      const parts = [STAGE_LABEL[phase] || phase || "处理中"];
+      if (phase === "pathfinder" && num(p.max_iters) > 0) {
+        parts[0] = "第 " + num(p.iteration) + "/" + num(p.max_iters) + " 轮 · " + parts[0];
+      }
+      if (phase === "pathfinder" && p.eta_sec != null && num(p.eta_sec) >= 0 && num(p.throughput_per_sec) > 0) {
+        parts.push("预计剩余 " + dur(p.eta_sec));
+      }
+      line = parts.join(" · ");
+    }
+    if ($("stageName").textContent !== line) $("stageName").textContent = line;
+    $("net").textContent = routing && p.current_net ? String(p.current_net) : "--";
+    $("conflicts").textContent = routing && p.conflicts != null ? fmtInt(p.conflicts) : "--";
+    const done = num(p.routed_done), total = num(p.routed_total);
+    $("ab").textContent = routing && total > 0 ? fmtInt(done) + " / " + fmtInt(total) : "-- / --";
+    $("rate").textContent = routing && phase === "pathfinder" && num(p.throughput_per_sec) > 0
+      ? fmtInt(p.throughput_per_sec) + " 条/秒" : "--";
+
+    if (finished && !state.jobFinished) {
+      state.jobFinished = true;
+      state.flushLeft = 4;
+      renderResults(s);
+      if (s.state === "done" && state.jobFromSide && $("autoPush").checked && !state.stopped && !state.pushed) {
+        state.pushed = true;
+        doPush(true);
+      }
+    }
+    updateButtons();
+  }
+
+  // ---- connections -------------------------------------------------------
+  function boardRows(r) {
+    const rows = [];
+    const health = (r && r.health) || {};
+    for (const raw of [r && r.boards, health.windows, r && r.windows]) {
+      const list = Array.isArray(raw) ? raw
+        : (raw && typeof raw === "object" && Array.isArray(raw.windows)) ? raw.windows
+        : (raw && typeof raw === "object" && Array.isArray(raw.boards)) ? raw.boards : [];
+      for (const row of list) {
+        const c = row.context || {};
+        rows.push({
+          name: row.projectName || c.projectName || row.name || "",
+          type: row.documentType || c.documentType || "",
+          vis: row.pageVisibility || c.pageVisibility || "",
+        });
+      }
+    }
+    return rows;
+  }
+
+  function applyLceda(r) {
+    const on = !!(r && r.ok);
+    const prevOn = state.edaOk, prevProject = state.project;
+    state.edaOk = on;
+    // Only a real failure triggers the backoff: the response carries an error
+    // that is NOT "daemon_not_found".  The latter means EDA simply isn't open
+    // yet -- a normal idle state with no error dialog, so keep the original
+    // label / cadence and clear the counter.
+    const rawError = (r && (r.error || (r.health && r.health.error))) || "";
+    const realFailure = !on && !!rawError && !String(rawError).startsWith("daemon_not_found");
+    if (realFailure) {
+      state.edaFailCount += 1;
+      // Terse codes such as "exit_1" are not human-readable.  Show a plain
+      // explanation and keep the raw code in the title for diagnostics.
+      const m = /^exit_(\d+)/.exec(String(rawError));
+      const reason = m ? ("easyeda 命令退出码 " + m[1])
+        : (/^cli_not_found/.test(String(rawError)) ? "easyeda 命令未找到"
+        : /^cli_spawn_failed/.test(String(rawError)) ? "easyeda 命令启动失败"
+        : /^timeout/.test(String(rawError)) ? "easyeda 命令超时"
+        : String(rawError));
+      $("projectLabel").textContent = "嘉立创 EDA 检测失败：" + reason;
+      $("projectLabel").title = "嘉立创 EDA 检测失败：" + rawError;
+      $("lcedaDot").className = "dot";
+      state.project = "";
+      updateButtons();
+      updateWizardConnection(false, "");
+      return;  // never let the normal branch below overwrite the failure label
+    }
+    state.edaFailCount = 0;
+    let project = "";
+    if (on) {
+      const rows = boardRows(r);
+      const pcb = rows.filter((x) => String(x.type).toLowerCase() === "pcb");
+      const visible = pcb.filter((x) => String(x.vis).toLowerCase() === "visible")[0] || pcb[0];
+      if (visible && visible.name) project = String(visible.name);
+    }
+    state.project = project;
+    const label = project || (on ? "嘉立创 EDA 已连接 · 未打开 PCB" : "嘉立创 EDA 未连接");
+    $("projectLabel").textContent = label;
+    $("projectLabel").title = label;
+    $("lcedaDot").className = "dot" + (project ? " on" : "");
+    if (on !== prevOn) {
+      cons.local(on ? "ok" : "warn", on ? "嘉立创 EDA 已连接"
+        : "嘉立创 EDA 未连接：请打开嘉立创 EDA 专业版，并确认已安装 GPURouter 扩展");
+    }
+    if (project && project !== prevProject) cons.local("info", "当前工程：" + project);
+    updateWizardConnection(on, project);
+    updateButtons();
+  }
+
+  function applyHealth(r) {
+    const ok = !!(r && r.ok);
+    if (ok !== state.engineOk) {
+      state.engineOk = ok;
+      $("engineText").textContent = ok ? ("引擎" + (state.gpuName ? " · " + state.gpuName : "")) : "引擎未连接";
+      if (!(state.lastStatus && state.lastStatus.state === "routing")) {
+        $("engineDot").className = "dot" + (ok ? " on" : "");
+      }
+      cons.local(ok ? "ok" : "err", ok ? "本地服务已连接 " + location.host : "本地服务没有响应 " + location.host);
+    }
+    const id = r && r.active_job_id;
+    if (id && String(id) !== state.jobId) adoptJob(String(id));
+  }
+
+  function adoptJob(id) {
+    state.jobId = id;
+    state.jobFromSide = false;
+    state.jobFinished = false;
+    state.flushLeft = 0;
+    state.lastSeq = 0;
+    state.prevTail = null;
+    state.stopped = false;
+    state.pushed = false;
+    resetResults();
+    cons.local("info", "检测到正在运行的布线任务，开始跟随");
+  }
+
+  // ---- actions -----------------------------------------------------------
+  function updateButtons() {
+    const ready = state.edaOk === true && !!state.project;
+    const s = state.lastStatus;
+    const routing = !!s && (s.state === "routing" || s.state === "queued");
+    $("dfmBtn").disabled = !ready;
+    $("ripupBtn").disabled = !ready;
+    $("startBtn").disabled = !ready || routing;
+    $("stopBtn").disabled = !routing;
+    $("pushBtn").disabled = !(ready && s && s.state === "done" && s.ses_url);
+  }
+
+  function optionText(id) { const el = $(id); return el.options[el.selectedIndex] ? el.options[el.selectedIndex].text : ""; }
+  function settingsSummary() {
+    $("settingsSummary").textContent = optionText("speedSel") + " · " + optionText("cornerSel") + " · " + optionText("rulesSel");
+    $("rulePath").classList.toggle("hidden", $("rulesSel").value === "follow");
+  }
+  for (const id of ["speedSel", "cornerSel", "rulesSel"]) $(id).addEventListener("change", settingsSummary);
+
+  function doPull() {
+    if (!state.project) { showToast("未检测到嘉立创工程"); return Promise.resolve(null); }
+    cons.local("info", "从嘉立创 EDA 读取板图：" + state.project);
+    return api("POST", "/api/lceda/pull", { project: state.project }).then((pull) => {
+      if (pull && pull.ok) cons.local("ok", "板图已读取");
+      else cons.local("err", "读取板图失败：" + ((pull && (pull.message || pull.error)) || "未知错误"));
+      return pull;
+    });
+  }
+
+  $("startBtn").addEventListener("click", () => {
+    if (!state.project) { showToast("未检测到嘉立创工程"); return; }
+    const mode = $("rulesSel").value, pathInput = $("rulePath").value.trim();
+    cons.local("info", "开始布线 · " + optionText("speedSel") + " · " + optionText("cornerSel") + " · " + optionText("rulesSel"));
+    doPull().then((pull) => {
+      if (!pull || !pull.ok) throw new Error((pull && (pull.message || pull.error)) || "读取板图失败");
+      const body = {
+        board_path: pull.board_path, project: state.project,
+        speed_mode: $("speedSel").value, corner_style: $("cornerSel").value,
+        preset: $("modeSel") ? $("modeSel").value : "humanlike",
+        dfm_safe: true, max_iters: 12,
+      };
+      if (mode === "custom" && pathInput) {
+        try { body.rule_overrides = JSON.parse(pathInput); }
+        catch (e) { throw new Error("自定义规则不是合法 JSON：" + e.message); }
+      } else if (mode === "csv" && pathInput) {
+        body.constraints_path = pathInput;
+      } else if (state.dfm && state.dfm.recommendations) {
+        body.rule_overrides = state.dfm.recommendations;
+      }
+      return api("POST", "/api/route", body);
+    }).then((started) => {
+      if (!started || !started.ok) throw new Error((started && started.message) || "未知错误");
+      state.jobId = String(started.job_id);
+      state.jobFromSide = true;
+      state.jobFinished = false;
+      state.flushLeft = 0;
+      state.lastSeq = 0;
+      state.prevTail = null;
+      state.stopped = false;
+      state.pushed = false;
+      resetResults();
+      cons.local("ok", "布线任务已启动");
+    }).catch((e) => {
+      const msg = "启动失败：" + (e.message || e);
+      showToast(msg);
+      cons.local("err", msg);
+    });
+  });
+
+  $("stopBtn").addEventListener("click", () => {
+    state.stopped = true;
+    api("POST", "/api/stop", { job_id: state.jobId || null }).then((r) => {
+      if (r && r.ok) cons.local("warn", "已请求安全停止：不再自动回写，引擎在当前步骤结束后停下");
+      else cons.local("err", "停止请求失败：" + ((r && r.message) || "未知错误"));
+    });
+  });
+
+  function doPush(auto) {
+    if (!state.project) { showToast("未检测到嘉立创工程"); return; }
+    cons.local("info", (auto ? "布线完成，自动" : "") + "回写画布并重铺铜");
+    api("POST", "/api/lceda/push-last", { project: state.project }).then((r) => {
+      if (r && r.ok) {
+        showToast(auto ? "已回写画布，铺铜已重建" : "回写成功：画布已更新，铺铜已重建");
+        cons.local("ok", "回写完成：画布已更新，铺铜已重建");
+        const steps = r.steps || {};
+        const native = (steps.drc && (steps.drc.summary || steps.drc.stdout)) || "";
+        $("nativeDrc").textContent = "嘉立创原生 DRC：" + (native ? String(native).slice(0, 160) : "见插件日志");
+      } else {
+        const msg = "回写失败：" + ((r && (r.message || r.error)) || "未知错误");
+        showToast(msg);
+        cons.local("err", msg);
+      }
+    });
+  }
+  $("pushBtn").addEventListener("click", () => doPush(false));
+
+  $("dfmBtn").addEventListener("click", () => {
+    cons.local("info", "DFM-Safe 体检");
+    doPull().then((pull) => {
+      if (!pull || !pull.ok) return null;
+      return api("GET", "/api/dfm?board_path=" + encodeURIComponent(pull.board_path));
+    }).then((rep) => {
+      if (!rep) return;
+      if (!rep.ok) {
+        const msg = "DFM 体检失败：" + rep.message;
+        showToast(msg);
+        cons.local("err", msg);
+        return;
+      }
+      state.dfm = rep.dfm || {};
+      const d = state.dfm;
+      const msg = "DFM-Safe：" + (d.tier || "-") + " · " + (d.layer_count || 0) + " 层 · 违规 " + (d.violation_count || 0) +
+        " 项（布线时自动按更高工艺要求收敛）";
+      showToast(msg);
+      cons.local("ok", msg);
+    });
+  });
+
+  function disarm() {
+    state.armed = false;
+    clearTimeout(state.armTimer);
+    $("ripupBtn").textContent = "清线";
+    $("ripupBtn").classList.remove("confirm");
+  }
+  // Destructive, so the first click only arms the button for four seconds.
+  $("ripupBtn").addEventListener("click", () => {
+    if (!state.project) return;
+    if (!state.armed) {
+      state.armed = true;
+      $("ripupBtn").textContent = "确认清线？";
+      $("ripupBtn").classList.add("confirm");
+      state.armTimer = setTimeout(disarm, 4000);
+      return;
+    }
+    disarm();
+    cons.local("info", "清除布线和过孔，锁定对象保留");
+    api("POST", "/api/lceda/ripup", { project: state.project, keep_locked: true }).then((r) => {
+      if (r && r.ok) { showToast("已清除布线，锁定对象已保留"); cons.local("ok", "已清除布线和过孔"); }
+      else {
+        const msg = "清线失败：" + ((r && (r.message || r.error)) || "未知错误");
+        showToast(msg);
+        cons.local("err", msg);
+      }
+    });
+  });
+
+  // ---- polling -----------------------------------------------------------
+  function poll() {
+    state.pollTick += 1;
+    const k = state.pollTick;
+    const now = Date.now();
+    // LCEDA probe: normal cadence until N consecutive failures, then 30 s.
+    const edaDue = state.edaFailCount < EDA_FAIL_BACKOFF_THRESHOLD
+      || now - state.edaProbeAt >= EDA_FAIL_BACKOFF_MS;
+    api("GET", "/api/telemetry", undefined, "telemetry").then((r) => { if (r && r.ok) applyTelemetry(r.telemetry); });
+    if (state.jobId) {
+      const slow = state.jobFinished && state.flushLeft <= 0;     // job over and its last lines fetched
+      if (!slow || k % 12 === 0) {
+        api("GET", "/api/status?job_id=" + encodeURIComponent(state.jobId) + "&log_after=" + state.lastSeq,
+          undefined, "status").then((s) => {
+          if (state.flushLeft > 0) state.flushLeft -= 1;
+          applyStatus(s);
+        });
+      }
+      if (slow && k % 12 === 6) api("GET", "/api/health", undefined, "health").then(applyHealth);
+    } else if (k % 4 === 2) {
+      api("GET", "/api/health", undefined, "health").then(applyHealth);
+    }
+    if ((k === 1 || k % 6 === 3) && edaDue) {
+      state.edaProbeAt = now;
+      api("GET", "/api/lceda/status", undefined, "lceda").then(applyLceda);
+    }
+  }
+
+  // ---- MITNC-1.0 AI / MCP access drawer ---------------------------------
+  let mcpSnippets = null;
+  function mcpWriteClipboard(text) {
+    const fallback = () => {
+      const ta = document.createElement("textarea");
+      ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.focus(); ta.select();
+      let ok = false;
+      try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+      document.body.removeChild(ta);
+      return ok;
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).then(() => true, fallback);
+    }
+    return Promise.resolve(fallback());
+  }
+  function loadMcpSnippets() {
+    return api("GET", "/api/mcp/config").then((r) => {
+      if (r && r.ok && r.cli && r.json && r.guide) {
+        mcpSnippets = r;
+        $("mcpPreview").value = r.cli;
+        $("mcpStatusText").textContent = "MITNC-1.0 · 已就绪";
+      } else {
+        $("mcpStatusText").textContent = "MITNC-1.0 · 配置读取失败";
+      }
+    });
+  }
+  document.querySelectorAll("[data-mcp-copy]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const kind = btn.getAttribute("data-mcp-copy");
+      const text = mcpSnippets && mcpSnippets[kind];
+      if (!text) { showToast("MCP 配置尚未就绪，请稍后重试"); return; }
+      $("mcpPreview").value = text;
+      mcpWriteClipboard(text).then((ok) => {
+        if (ok !== false) {
+          const prev = btn.textContent;
+          btn.textContent = "已复制";
+          btn.classList.add("copied");
+          setTimeout(() => { btn.textContent = prev; btn.classList.remove("copied"); }, 1600);
+        } else {
+          showToast("自动复制失败，请从下方预览框手动复制");
+        }
+      });
+    });
+  });
+  $("mcpPreview").addEventListener("focus", () => {
+    if ($("mcpAccess").open && !mcpSnippets) loadMcpSnippets();
+  });
+
+  // ---- NVIDIA-only gate + privacy-safe GitHub feedback -------------------
+  let feedbackBundle = null;
+  function applyGpuGate(r) {
+    const blocked = !r || r.blocked || r.ok === false;
+    $("gpuBlock").style.display = blocked ? "block" : "none";
+    if (blocked) {
+      $("gpuBlockMsg").textContent = (r && r.message) ||
+        "GPURouter 为 NVIDIA GPU 原生重算引擎，当前版本仅支持 NVIDIA 独立显卡（GTX/RTX）。";
+      $("startBtn").disabled = true;
+      $("dfmBtn").disabled = true;
+    }
+  }
+  function loadFeedbackBundle() {
+    return api("GET", "/api/feedback/bundle").then((r) => { if (r && r.ok) feedbackBundle = r; });
+  }
+  $("feedbackCopyBtn").addEventListener("click", () => {
+    const text = feedbackBundle && feedbackBundle.copy_text;
+    if (!text) { showToast("诊断包尚未就绪，请稍后重试"); return; }
+    mcpWriteClipboard(text).then((ok) => {
+      if (ok !== false) {
+        $("feedbackCopyBtn").textContent = "已复制";
+        setTimeout(() => { $("feedbackCopyBtn").textContent = "一键复制脱敏诊断"; }, 1600);
+      } else { showToast("请手动从 GitHub Issues 页面反馈"); }
+    });
+  });
+  $("feedbackIssueBtn").addEventListener("click", () => {
+    const url = (feedbackBundle && feedbackBundle.issue_url) || "https://github.com/hehesiyu123456-cyber/GPURouter/issues/new?template=bug-install.yml";
+    try { window.open(url, "_blank"); } catch (e) { showToast("已生成反馈地址：" + url); }
+  });
+
+  // ---- start -------------------------------------------------------------
+  buildMetrics();
+  loadEextInfo();
+  updateWizardConnection(false, "");
+  loadMcpSnippets();
+  loadFeedbackBundle();
+  api("GET", "/api/gpu/gate").then(applyGpuGate);
+  settingsSummary();
+  applyTheme();
+  window.addEventListener("resize", redrawCharts);
+  poll();
+  setInterval(poll, POLL_MS);
+})();
+</script>
+</body>
+</html>

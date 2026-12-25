@@ -1,0 +1,24 @@
+name: 安装 / 启动问题
+description: 报告中文路径 JIT 编译失败、.eext 导入失败或找不到 NVIDIA 显卡
+title: "[安装] "
+labels: ["bug", "install"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        本版本仅支持带 NVIDIA 独立显卡（GTX/RTX）+ 525 以上驱动的 Windows + 嘉立创 EDA Pro。
+        请附侧边栏「一键复制脱敏诊断」文本；不要贴个人用户名或完整路径。
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: 脱敏诊断包
+      render: text
+    validations:
+      required: true
+  - type: dropdown
+    id: stage
+    attributes:
+      label: 卡在哪一步
+      options: ["启动一键包", "导入 .eext 扩展", "CuPy/NVRTC 编译", "未检测到 NVIDIA 显卡", "点击开始布线无响应"]
+    validations:
+      required: true

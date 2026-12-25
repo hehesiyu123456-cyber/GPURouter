@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+dist/
+build/
+*.orig
+
+# Local / EDA / Build artifacts
+scratch/
+jobs/
+benchmarks/out/
+benchmarks/data/
+*.ses
+*.dsn
+*.log
+*.key
+.env
+
+# Node / IDE
+node_modules/
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
