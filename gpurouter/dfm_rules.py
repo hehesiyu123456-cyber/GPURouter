@@ -15,9 +15,12 @@
 """
 from __future__ import annotations
 
+import math
+import sys
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
+from shapely.geometry import Point
 from shapely.strtree import STRtree
 
 # ---------------------------------------------------------------------------
@@ -225,10 +228,105 @@ def audit_board(board: Any) -> DfmAudit:
     )
 
 
+def _count_fine_pitch_pairs(
+    board: Any,
+    pitch_mil: float = 20.0,
+    cap: int = 256,
+) -> int:
+    """Count foreign-net pad pairs whose center-to-center spacing is <= ``pitch_mil``.
+
+    Uses a single STRtree query on pad centers and stops early at ``cap`` so
+    even large BGA boards run in milliseconds.
+    """
+    pads = [p for p in getattr(board, "pads", []) if getattr(p, "shape_geom", None) is not None]
+    if len(pads) < 2:
+        return 0
+    centers = [Point(float(p.x), float(p.y)) for p in pads]
+    tree = STRtree(centers)
+    # Count same-layer foreign-net pairs within pitch_mil (0.5 mm ~= 19.685 mil).
+    layer_sets = [set(getattr(p, "layers", ()) or ()) for p in pads]
+    pairs = 0
+    for idx, p in enumerate(pads):
+        cands = tree.query(centers[idx], predicate="dwithin", distance=pitch_mil)
+        for other in cands:
+            j = int(other)
+            if j <= idx:
+                continue
+            q = pads[j]
+            if p.net and q.net and p.net == q.net:
+                continue
+            if layer_sets[idx] and layer_sets[j] and not (layer_sets[idx] & layer_sets[j]):
+                continue
+            d = math.hypot(float(p.x) - float(q.x), float(p.y) - float(q.y))
+            if 1e-3 < d <= pitch_mil:
+                pairs += 1
+                if pairs >= cap:
+                    return pairs
+    return pairs
+
+
+def detect_hdi_fine_pitch(
+    board: Any,
+    floor: Optional[Dict[str, float]] = None,
+    bga_pitch_mil: float = 20.0,
+    min_fine_pairs: int = 16,
+) -> Optional[Dict[str, Any]]:
+    """Detect genuine HDI / fine-pitch BGA boards whose native rules are sub-floor.
+
+    Returns diagnostic metadata when inflating rules to ``DFM_FLOORS`` would
+    physically lock out BGA/fine-pitch escape channels; returns ``None`` for
+    regular boards (including small boards that merely have overly loose rules).
+    """
+    rules = board.rules
+    layer_count = int(getattr(board, "num_layers", 0) or 0)
+    eff_floor = floor if floor is not None else floor_for(layer_count)
+    clr_floor = float(eff_floor["clearance"])
+    width_floor = float(eff_floor["track_width_min"])
+
+    native_clr = min(
+        float(rules.clearance_pad_track),
+        float(rules.clearance_track_track),
+    )
+    native_width = float(rules.track_width_default)
+    if native_clr + 1e-6 >= clr_floor and native_width + 1e-6 >= width_floor:
+        return None
+
+    pads = getattr(board, "pads", []) or []
+    fine_pairs = _count_fine_pitch_pairs(board, pitch_mil=bga_pitch_mil)
+    gap = _measure_min_pad_gap(board)
+    escape_blocked = (
+        len(pads) >= 8
+        and gap is not None
+        and gap + 1e-6 < (width_floor + clr_floor)
+    )
+    if fine_pairs < min_fine_pairs and not escape_blocked:
+        return None
+
+    return {
+        "layer_count": layer_count,
+        "tier": tier_for(layer_count),
+        "native_clearance_mil": round(native_clr, 3),
+        "native_width_default_mil": round(native_width, 3),
+        "native_via_diameter_mil": round(float(rules.via_diameter_default), 3),
+        "native_via_drill_mil": round(float(rules.via_drill_default), 3),
+        "floor_clearance_mil": round(clr_floor, 3),
+        "floor_width_min_mil": round(width_floor, 3),
+        "min_pad_gap_mil": gap,
+        "fine_pitch_pairs": int(fine_pairs),
+        "bga_pitch_threshold_mil": float(bga_pitch_mil),
+        "reason": (
+            "bga_fine_pitch" if fine_pairs >= min_fine_pairs else "escape_channel_narrow"
+        ),
+    }
+
+
 def apply_dfm_safe(board: Any, constraints: Optional[Any] = None) -> Dict[str, Any]:
     """一键「DFM-Safe 自动设置规则」：把规则**向上收敛**到工厂底线。
 
     * 只抬升、不下调——绝不为了让数字好看去突破工厂能力；
+    * 对真实 HDI / 细间距 BGA（如 <= 0.5 mm 球距且原生规则 < 3.5 mil）启用
+      **HDI 自动保护**：保留原生可行规则与微孔尺寸并明确告警，避免锁死
+      BGA 逃逸通道；
     * 同步修正派生间距（via_track / via_via / hole_track / keepout）；
     * 自动识别电源网、差分对，把它们的每网目标线宽一并抬到线宽底线；
     * 返回变更清单，便于前端展示「改了哪几项、从多少到多少」。
@@ -238,6 +336,7 @@ def apply_dfm_safe(board: Any, constraints: Optional[Any] = None) -> Dict[str, A
     rules = board.rules
     layer_count = int(getattr(board, "num_layers", 0) or 0)
     floor = floor_for(layer_count)
+    hdi_info = detect_hdi_fine_pitch(board, floor=floor)
     before = {
         "track_width_min": float(rules.track_width_min),
         "track_width_default": float(rules.track_width_default),
@@ -249,6 +348,32 @@ def apply_dfm_safe(board: Any, constraints: Optional[Any] = None) -> Dict[str, A
         "clearance_copper_edge": float(rules.clearance_copper_edge),
         "via_diameter_default": float(rules.via_diameter_default),
     }
+
+    if hdi_info is not None:
+        # Preserve native feasible HDI rules & microvia diameter so BGA escape
+        # channels stay open.  Keep audit_board() honest (it still flags the
+        # board as requiring HDI fabrication below the standard floor).
+        if constraints is None:
+            print(
+                f"[dfm-safe] HDI fine-pitch detected "
+                f"(pairs<={hdi_info['bga_pitch_threshold_mil']:.1f}mil={hdi_info['fine_pitch_pairs']}, "
+                f"min_pad_gap={hdi_info['min_pad_gap_mil']} mil, "
+                f"native_clr={hdi_info['native_clearance_mil']} mil, "
+                f"native_via={hdi_info['native_via_diameter_mil']}/{hdi_info['native_via_drill_mil']} mil) "
+                f"-> preserving native rules",
+                file=sys.stderr,
+            )
+        return {
+            "ok": True,
+            "tier": tier_for(layer_count),
+            "layer_count": layer_count,
+            "floor": floor,
+            "hdi_preserved": True,
+            "hdi_guard": hdi_info,
+            "changes": [],
+            "nets_adjusted": [],
+            "audit_after": audit_board(board).as_dict(),
+        }
 
     def _raise(attr: str, need: float) -> None:
         if hasattr(rules, attr):
@@ -313,6 +438,8 @@ def apply_dfm_safe(board: Any, constraints: Optional[Any] = None) -> Dict[str, A
         "tier": tier_for(layer_count),
         "layer_count": layer_count,
         "floor": floor,
+        "hdi_preserved": False,
+        "hdi_guard": None,
         "changes": changes,
         "nets_adjusted": net_adjusted,
         "audit_after": audit_board(board).as_dict(),
@@ -320,8 +447,22 @@ def apply_dfm_safe(board: Any, constraints: Optional[Any] = None) -> Dict[str, A
 
 
 def dfm_safe_overrides(board: Any) -> Dict[str, float]:
-    """产出可直接喂给 `EngineConfig.rule_overrides` 的底线覆盖表。"""
+    """产出可直接喂给 `EngineConfig.rule_overrides` 的底线覆盖表。
+
+    对真实 HDI / 细间距 BGA 保留原生可行规则，避免锁死逃逸通道。
+    """
     floor = floor_for(int(getattr(board, "num_layers", 0) or 0))
+    if detect_hdi_fine_pitch(board, floor=floor) is not None:
+        r = board.rules
+        return {
+            "track_width_min": float(r.track_width_min),
+            "track_width_default": float(r.track_width_default),
+            "clearance_pad_track": float(r.clearance_pad_track),
+            "clearance_track_track": float(r.clearance_track_track),
+            "clearance_hole_track": float(r.clearance_hole_track),
+            "clearance_copper_edge": float(r.clearance_copper_edge),
+            "via_diameter_default": float(r.via_diameter_default),
+        }
     need_dia = float(board.rules.via_drill_default) + 2.0 * float(floor["annular_ring"])
     return {
         "track_width_min": floor["track_width_min"],
@@ -341,6 +482,7 @@ __all__ = [
     "annular_ring_mil",
     "apply_dfm_safe",
     "audit_board",
+    "detect_hdi_fine_pitch",
     "dfm_safe_overrides",
     "floor_for",
     "tier_for",

@@ -54,6 +54,7 @@ from . import human_diffpair as _hd
 from . import human_bundle as _hb
 # v2.0 战线 3: 化工厂管廊式全局总线主干走廊规划 (GPUROUTER_V2_CORRIDOR, default 0).
 from . import human_corridor as _hc
+from .manual_lock import compute_connected_pad_components, is_pair_covered_by_manual
 
 # A1 · Shadow-only convergence telemetry.  C1–C4 in the design are CONTINUE
 # conditions: "继续下一轮当且仅当 C1∧C2∧C3∧C4", therefore
@@ -533,7 +534,10 @@ def _shadow_record_for_iter(it_rec: Dict[str, Any],
 P2P_ESCAPE_RADIUS_MIL = 60.0
 
 #: Ordinary digital nets pay this multiple of `via_cost` for a layer change.
-SIGNAL_VIA_COST_FACTOR = 1.0
+try:
+    SIGNAL_VIA_COST_FACTOR = max(0.1, float(os.environ.get("GPUROUTER_SIGNAL_VIA_COST_FACTOR", "1.0")))
+except (TypeError, ValueError):
+    SIGNAL_VIA_COST_FACTOR = 1.0
 
 
 class RoutingCancelled(Exception):
@@ -1803,6 +1807,8 @@ def _run_pathfinder_routing_impl(
     strict_legalize: bool = True,
     plane_pad_ids: Optional[Set[int]] = None,
     progress: Optional[Any] = None,
+    keep_manual_routes: bool = True,
+    time_budget_s: Optional[float] = None,
 ) -> Tuple[List[TrackSeg], List[ViaInst], List[Tuple[str, int, int]], dict]:
     """Execute 100% VRAM-resident GPU PathFinder + C3 multi-width upgrade."""
     t0 = time.perf_counter()
@@ -1831,10 +1837,22 @@ def _run_pathfinder_routing_impl(
     # behaviour every reference run so far was produced with.
     _pb_fix_tier_restore = os.environ.get("GPUROUTER_FIX_TIER_PENALTY_RESTORE", "0") == "1"
 
+    # Fast probe mode skips expensive per-net extra-clearance stamp compilation
+    # so large boards (e.g. M4 2360 pads) finish setup in ~1s instead of ~35s.
+    _is_fast_probe = (time_budget_s is not None and not strict_legalize)
+    # Wave 6 opt-in: automatic VRAM guard.  Estimate the bit-sliced dilation
+    # peak from the grid dimensions before any tier is built; only giant boards
+    # whose estimate exceeds the safety fraction of free device VRAM activate
+    # the low-VRAM streaming levers.  OFF (default): pure no-op, zero CuPy calls.
+    if ctx.use_gpu:
+        _bx0, _by0, _bx1, _by1 = board.bounds
+        _gnx = int(math.ceil((_bx1 - math.floor(_bx0)) / pitch_mil)) + 1
+        _gny = int(math.ceil((_by1 - math.floor(_by0)) / pitch_mil)) + 1
+        _vram_arena.maybe_arm_auto_guard(board.num_layers, _gny, _gnx, ctx.xp)
     sfield = ExactStaticField(board, fanout, ctx, pitch_mil=pitch_mil).build(
         base_neck_w=base_neck_w,
         base_wide_w=r.power_width_default,
-        constraints=constraints,
+        constraints=None if _is_fast_probe else constraints,
     )
     # V2 战线 2 二阶段 opt-in: fine-pitch BGA via-in-pad micro/blind via cells
     # (source_tag == "bga_microvia") are legal layer transitions for their
@@ -1853,6 +1871,10 @@ def _run_pathfinder_routing_impl(
                 for _li in range(sfield.nl):
                     sfield.static_neck_dev[_li, _gy, _gx] = 0
     solver = FusedWavefrontSolver(ctx, sfield.nl, sfield.ny, sfield.nx, sfield.pitch)
+    # Wave 5 opt-in: cap the CuPy memory pool for giant boards whose transient
+    # dilation peaks otherwise exhaust the 12 GB device.  Disabled by default.
+    if _vram_arena.DISTANCE_CAP_MB > 0 and ctx.use_gpu:
+        _vram_arena.cap_pool(ctx.xp, _vram_arena.DISTANCE_CAP_MB)
     # P1-A (opt-in): reserve one fixed VRAM arena at setup so the CuPy pool
     # reuses it instead of growing to the full-board transient peak.  OFF path
     # performs no CuPy allocation and is byte-for-byte unchanged.
@@ -1962,6 +1984,12 @@ def _run_pathfinder_routing_impl(
         routable = routable[:max_nets_limit]
 
     tasks: List[ConnTask] = []
+    manual_comps = (
+        compute_connected_pad_components(board, board.fixed_tracks, board.fixed_vias)
+        if (keep_manual_routes and (board.fixed_tracks or board.fixed_vias))
+        else {}
+    )
+    skipped_manual_pairs = 0
     net_tasks_map: Dict[str, List[int]] = collections.defaultdict(list)
     for net_name, pad_ids in routable:
         if plane_pad_ids:
@@ -1985,6 +2013,9 @@ def _run_pathfinder_routing_impl(
                     plane_ids,
                     key=lambda q: (pa.x - fanout.anchors[q].x) ** 2 + (pa.y - fanout.anchors[q].y) ** 2,
                 )
+                if manual_comps and is_pair_covered_by_manual(net_name, pid, nearest, manual_comps):
+                    skipped_manual_pairs += 1
+                    continue
                 aa, ab = pa, fanout.anchors[nearest]
                 cid = len(tasks)
                 span = math.hypot(aa.x - ab.x, aa.y - ab.y)
@@ -1998,16 +2029,20 @@ def _run_pathfinder_routing_impl(
         )
         for ia, ib in topology:
             aa, ab = anchors[ia], anchors[ib]
+            if manual_comps and is_pair_covered_by_manual(net_name, aa.pad_id, ab.pad_id, manual_comps):
+                skipped_manual_pairs += 1
+                continue
             cid = len(tasks)
             span = math.hypot(aa.x - ab.x, aa.y - ab.y)
             tasks.append(ConnTask(cid, net_name, aa.pad_id, ab.pad_id, prio, neck_w, tgt_w, span))
             net_tasks_map[net_name].append(cid)
 
-    # pkgA hook · GPUROUTER_TRUE_WIDTH: tier width into every ConnTask.neck_w plus one
-    # obstacle mask dilated by "0.5 * tier width + clearance" per tier, resident in VRAM.
-    # OFF: no task field is touched and ``_hr_tiers`` stays None.
+    # pkgA hook · GPUROUTER_TRUE_WIDTH (or explicit adaptive per-net widths):
+    # tier width into every ConnTask.neck_w plus one obstacle mask dilated by
+    # "0.5 * tier width + clearance" per tier, resident in VRAM.
+    # OFF (and no constraints.net_width_mil): no task field is touched and ``_hr_tiers`` stays None.
     _hr_tiers = None
-    if _hr.true_width_enabled():
+    if _hr.true_width_enabled() or bool(getattr(constraints, "net_width_mil", None)):
         _hr_tiers, _hr_info["true_width"] = _hr.setup_true_width(
             sfield, tasks, net_tasks_map, constraints, base_neck_w, _hr_rules,
         )
@@ -3523,6 +3558,9 @@ def _run_pathfinder_routing_impl(
             _pb_time_budget = float(os.environ.get("GPUROUTER_HR_TIME_BUDGET_SEC", "1200"))
         except (TypeError, ValueError):
             _pb_time_budget = 1200.0
+    probe_hotspots: List[Tuple[int, float, float]] = []
+    _probe_deadline = (t0 + float(time_budget_s)) if (time_budget_s is not None and time_budget_s > 0) else None
+    _probe_timed_out = False
 
     for it in range(1, max_iters + 1):
         # 2026-12-22 面板「停止」即时取消：只在轮次边界检查，duck-typed，
@@ -3586,6 +3624,9 @@ def _run_pathfinder_routing_impl(
         else:
             _pb_order, _pb_defer = _pb_pass(_pb_rest) if _pb_pairs_plan else (_pb_rest, ())
             for cid in _pb_order:
+                if _probe_deadline is not None and time.perf_counter() >= _probe_deadline:
+                    _probe_timed_out = True
+                    break
                 t = tasks[cid]
                 _switch_open_net(t.net)
                 if t.tracks or t.vias:
@@ -3611,6 +3652,10 @@ def _run_pathfinder_routing_impl(
 
         t_conf = time.perf_counter()
         bad_ids, hotspots = detect_conflicting_task_ids(board, fanout, tasks, static_cache)
+        if hotspots:
+            for _hs in hotspots:
+                if len(probe_hotspots) < 400:
+                    probe_hotspots.append((int(_hs[0]), float(_hs[1]), float(_hs[2])))
         if _batch_this_iter:
             batch_stats["conflict_sec"] = round(time.perf_counter() - t_conf, 3)
             # P3-a: emit one stats line per batched iteration.  it==1 keeps the
@@ -3672,6 +3717,9 @@ def _run_pathfinder_routing_impl(
         if not bad_ids and not unrouted_ids:
             break
         if not bad_ids and it >= 2:
+            break
+        if _probe_timed_out or (_probe_deadline is not None and time.perf_counter() >= _probe_deadline):
+            _probe_timed_out = True
             break
         # Stagnation guard: once a round shaves off less than 8% of the
         # conflicts, the remaining rounds only burn GPU seconds (the observed
@@ -3855,7 +3903,8 @@ def _run_pathfinder_routing_impl(
     stalled.sort(key=lambda t: (-t.priority, t.span_mil, t.conn_id))
     shove_dry = 0
     shove_dry_stopped = False
-    for t in stalled[:max_shoves]:
+    _skip_probe_tail = (_probe_deadline is not None and not strict_legalize)
+    for t in ([] if _skip_probe_tail else stalled[:max_shoves]):
         blockers = _shove_blockers(t)
         if not blockers:
             continue
@@ -4009,13 +4058,16 @@ def _run_pathfinder_routing_impl(
     raw_vias = [v for t in tasks for v in t.vias]
     unrouted_pairs = [(t.net, t.pad_a, t.pad_b) for t in tasks if not t.tracks and not t.vias]
 
-    final_tracks, final_vias, c3_stats = upgrade_multi_width_and_parallel_vias(
-        board=board,
-        fanout=fanout,
-        constraints=constraints,
-        tracks=raw_tracks,
-        vias=raw_vias,
-    )
+    if _skip_probe_tail:
+        final_tracks, final_vias, c3_stats = raw_tracks, raw_vias, {"skipped_for_probe": True}
+    else:
+        final_tracks, final_vias, c3_stats = upgrade_multi_width_and_parallel_vias(
+            board=board,
+            fanout=fanout,
+            constraints=constraints,
+            tracks=raw_tracks,
+            vias=raw_vias,
+        )
 
     all_tracks = list(fanout.tracks) + final_tracks
     all_vias = list(fanout.vias) + final_vias
@@ -4055,6 +4107,11 @@ def _run_pathfinder_routing_impl(
         "push_shove": push_stats,
         "batch_routing": batch_stats,
         "c3_multi_width": c3_stats,
+        "iters_run": len(iter_history),
+        "conflicts_remaining": int(iter_history[-1]["conflicts"]) if iter_history else 0,
+        "hotspots": probe_hotspots,
+        "skipped_manual_pairs": skipped_manual_pairs,
+        "probe_timed_out": _probe_timed_out,
         "elapsed_sec": round(time.perf_counter() - t0, 3),
     }
     # retryfix · GPUROUTER_RETRY_RIPPED: telemetry for the three endgame
@@ -4125,6 +4182,8 @@ def run_pathfinder_routing(
     strict_legalize: bool = True,
     plane_pad_ids: Optional[Set[int]] = None,
     progress: Optional[Any] = None,
+    keep_manual_routes: bool = True,
+    time_budget_s: Optional[float] = None,
 ) -> Tuple[List[TrackSeg], List[ViaInst], List[Tuple[str, int, int]], dict]:
     """Patch C wrapper around ``_run_pathfinder_routing_impl``.
 
@@ -4154,6 +4213,8 @@ def run_pathfinder_routing(
             strict_legalize=strict_legalize,
             plane_pad_ids=plane_pad_ids,
             progress=progress,
+            keep_manual_routes=keep_manual_routes,
+            time_budget_s=time_budget_s,
         )
     finally:
         if _restore_affinity is not None:

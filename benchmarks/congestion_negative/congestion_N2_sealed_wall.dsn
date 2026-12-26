@@ -1,0 +1,26 @@
+(pcb congestion_N2_sealed_wall
+  (resolution mil 1000)
+  (structure
+    (layer TopLayer (type signal))
+    (layer BottomLayer (type signal))
+    (boundary (path signal 0 0 0 0 900 900 900 900 0 0 0))
+    (rule (clear 8.0) (width 40))
+    (via via0)
+    (keepout "wall_full" (polygon signal 0 350 0 350 900 550 900 550 0))
+  )
+  (library
+    (padstack pad100 (shape (circle TopLayer 100 0 0)) (shape (circle BottomLayer 100 0 0)))
+    (image R (pin pad100 1 0 0))
+    (padstack via0 (shape (circle TopLayer 24 0 0)) (shape (circle BottomLayer 24 0 0)))
+  )
+  (placement
+    (component R (place R1 150 200 front 0))
+    (component R (place C1 750 200 front 0))
+    (component R (place R2 150 700 front 0))
+    (component R (place C2 750 700 front 0))
+  )
+  (network
+    (net N1 (pins R1-1 C1-1))
+    (net N2 (pins R2-1 C2-1))
+  )
+)

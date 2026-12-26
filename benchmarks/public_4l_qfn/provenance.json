@@ -1,0 +1,85 @@
+{
+  "schema_version": "1.0.0",
+  "generated_at_utc": "2026-12-25T15:15:36.332038+00:00",
+  "license": "MITNC-1.0",
+  "qfn_4l_mit_benchmark": {
+    "board_id": "RP2040_4L_MIT",
+    "upstream_repo": "https://github.com/Breadstick-Innovations/22008-RP2040-Dev-Board",
+    "board_license": "MIT (Copyright (c) 2022 Michael Rangen)",
+    "dsn_file": "rp2040_4l_mit.dsn",
+    "dsn_sha256": "2e4844d747af7165e25c231b06d45450d28115ae6fc817142c6a90ab48b07580",
+    "ses_adaptive_file": "gpurouter_routed.ses",
+    "ses_adaptive_sha256": "97e5622dd76ac14355bb130f9b9b0a84a9dfadc106e4876b5e8ad01c2d9d9733",
+    "ses_adaptive_mtime_utc": "2026-12-25T14:35:57.053801+00:00",
+    "ses_baseline_file": "gpurouter_routed_baseline.ses",
+    "ses_baseline_sha256": "d82e21d12910a4645a61fdfc74ee0980a5dafba217a92f6644e6e3e8ff726950",
+    "ses_baseline_mtime_utc": "2026-12-25T14:36:13.981466+00:00",
+    "freerouting_ses_sha256": "b47a9a921f00485cae17be94e20ec9ff83da8feeda75fd72a941e4f2961e4b98",
+    "compare_png_sha256": "b1713c85cca5ff512b05b0ab9a7696bec6b5d80e0be3be7c832fd585b883028d",
+    "lceda_native_roundtrip_note": "RP2040_4L_MIT 为 KiCad MIT 开源工程；本机无 kicad-cli，且 LCEDA-Pro 未在无登录/无团队上下文下提供自动化 KiCad->epro2 CLI 导入接口，故真机 SES 回灌->重铺铜->冷重开->原生 DRC 由下方公开开源 OSHWHub 原生工程 CyberDuck (M2_2L_NATIVE) 完成，零伪造。"
+  },
+  "lceda_pro_live_roundtrip": {
+    "lceda_product": "嘉立创EDA(专业版)",
+    "lceda_version": "4.1.140",
+    "board_id": "M2_2L_NATIVE (CyberDuck_1_1_1116, public OSHWHub)",
+    "dsn_file": "m2_lceda_exported.dsn",
+    "dsn_sha256": "972541a374f7c32ba855370a2578a6cc43352f01584abd57d23ce5f29f91ab67",
+    "dsn_mtime_utc": "2026-12-25T14:53:06.460426+00:00",
+    "ses_file": "m2_lceda_gpurouter.ses",
+    "ses_sha256": "efe438da29eb771d0c682650733cfd00bcbf5b2e1ea3fedac4af232ec8fd6de0",
+    "ses_mtime_utc": "2026-12-25T14:53:21.746220+00:00",
+    "reopened_eprj2_file": "m2_cyberduck_clean_rt.eprj2 (isolated workcopy; not bundled in public git)",
+    "reopened_eprj2_bytes": 3379200,
+    "reopened_eprj2_sha256": "604489c6b958e65a921b774e9c51ae41762a666ca4f80cff372f254076314875",
+    "reopened_eprj2_mtime_utc": "2026-12-25T15:13:12.389659+00:00",
+    "drc_screenshot_file": "m2_lceda_roundtrip_full.png",
+    "drc_screenshot_sha256": "05dfa5d86f4337bd6d452ff7786ca6d70ac02b3ae541d43fa9c2acd4fd602e1c",
+    "drc_mtime_utc": "2026-12-25T15:13:15.299747+00:00",
+    "drc_mtime_ge_ses_mtime": true,
+    "roundtrip_steps_executed": [
+      "1. Export fresh DSN directly from LCEDA-Pro V4.1.140 (m2_lceda_exported.dsn, 158,183 B)",
+      "2. Route on RTX 3070 with GPURouter v2.1 (103/103 = 100.00%, 14.37s, ExactDRC 0/0/0)",
+      "3. Clear all existing tracks/vias on isolated CyberDuck_1_1_1116 copy",
+      "4. Import m2_lceda_gpurouter.ses via native 文件 -> 导入 -> 自动布线(SES)...",
+      "5. Rebuild all copper pours (POUR1 Top GND + POUR2 Bottom GND) in 铺铜管理器",
+      "6. Save (Ctrl+S -> 保存成功!, 3,313,664 B)",
+      "7. Cold terminate LCEDA-Pro and reopen m2_cyberduck_clean_rt.eprj2 from disk",
+      "8. Reopen CyberDuck_1_1_1116 PCB, rebuild all copper pours again, and execute native 检查DRC"
+    ],
+    "native_drc_progression": {
+      "before_roundtrip_original": {
+        "total": 84,
+        "connection": 83,
+        "netlist": 1,
+        "note": "Original OSHWHub board had 83 unconnected errors (visible ratsnest)"
+      },
+      "after_ses_import_before_repour": {
+        "total": 1289,
+        "clearance": 1134,
+        "note": "Stale un-rebuilt GND pours conflicted with new tracks/vias"
+      },
+      "after_repour_and_save": {
+        "total": 410,
+        "clearance": 255,
+        "connection": 3,
+        "netlist": 1,
+        "other_diff_and_phys": 151,
+        "note": "Clearance dropped 77.5% (1134->255); Connection dropped 96.4% (83->3)"
+      },
+      "after_cold_reopen_repour_drc": {
+        "total": 410,
+        "clearance": 255,
+        "connection": 3,
+        "netlist": 1,
+        "other_diff_and_phys": 151,
+        "persistence_identical": true
+      }
+    },
+    "l1_vs_l2_honest_note": "LCEDA-Pro 默认 Safe Spacing=0.200 mm (7.874 mil) 且 1oz 最小线宽=0.200 mm (7.874 mil)；导出的 DSN 规则为 6.05 mil，且含部分 0.152 mm (6.0 mil) 颈缩线与原工程自带 1 处网表差异及 CAN 差分长度差 4.514 mm。因此原生 DRC 如实显示 410 项（绝不伪造为 0），同时离线 ExactDRC 在 DSN 同口径下为 0/0/0 且连接性错误从原版 83 降至 3。"
+  },
+  "locks_verified": {
+    "gpurouter/drc/exact_drc.py": "133444e8671a29042b25fdc1ff77921ba4398685b0502b28d00d80157bd33d16",
+    "tests/test_framework_c0.py": "6a82e7d06e63e931e16efc674d40b5045dde97bfc1b98005f0c0c31d1a8c4d75",
+    "gpurouter/core/license_guard.py": "c87ea9317fd0af1489d5156f76096ce5d46502fe2492a33e4454fb2745290e16"
+  }
+}

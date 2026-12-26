@@ -307,6 +307,7 @@ def test_page_failure_label_is_not_overwritten_and_is_humanized():
         "const cons = {local:()=>{}};"
         "const updateButtons = () => {};"
         "const boardRows = () => [];"
+        "const updateWizardConnection = () => {};"
         + func + "\n"
         "function run(r){ el.textContent=''; el.title=''; el.className='';"
         "  applyLceda(r); return {text:el.textContent, title:el.title, cls:el.className,"

@@ -40,7 +40,7 @@ TEST_BETA_CODE = "GPUR-TEST-TEST-TEST"
 #: A syntactically valid but unauthorised code (not in the temp hash DB).
 FAKE_BETA_CODE = "GPUR-FAKE-FAKE-FAKE"
 #: Real small board used for the end-to-end run (36 pads).
-REAL_BOARD = Path(os.environ.get("GPUROUTER_TEST_BOARD", "__missing_board__.json"))
+REAL_BOARD = Path(os.environ.get("GPUROUTER_TEST_BOARD", r"D:\功放\.tmp\B7r.json"))
 #: CPU routing of the small board should finish well inside this budget.
 ROUTE_TIMEOUT_SEC = 600.0
 #: Payload size used for the 413 test (65 MiB > 64 MiB limit).
@@ -315,7 +315,7 @@ class TestBetaGateAndWorkbench(UiServerTestBase):
 
         if not REAL_BOARD.is_file():
             # 激活与授权断言已全部通过；真实板端到端受理需要本机存在的测试板
-REAL_BOARD = Path(os.environ.get("GPUROUTER_TEST_BOARD", "__missing_board__.json"))
+            # （默认家里电脑的 D:\功放\.tmp\B7r.json，公司机无 D 盘，可用
             # GPUROUTER_TEST_BOARD 指定替代板）。缺板时在此跳过，不连锁失败。
             self.skipTest(f"缺少真实测试板 {REAL_BOARD}，无法受理真实板端到端任务")
         status, data = self._post_json(

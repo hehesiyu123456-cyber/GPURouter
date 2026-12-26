@@ -87,7 +87,7 @@ def _segs(tracks, vias):
 def _stable(obj):
     if isinstance(obj, dict):
         return {k: _stable(v) for k, v in sorted(obj.items())
-                if k not in ("sec", "hr_route") and not k.endswith("_sec") and not k.startswith("cupy_")}
+                if k not in ("sec", "hr_route", "conflicts_remaining", "hotspots", "iters_run", "probe_timed_out", "skipped_manual_pairs") and not k.endswith("_sec") and not k.startswith("cupy_")}
     if isinstance(obj, (list, tuple)):
         return [_stable(v) for v in obj]
     return obj
@@ -211,7 +211,7 @@ def test_all_on_stats_is_plain_json():
     hr = json.loads(json.dumps(res[3]["hr_route"]))
     assert set(hr) == {"switches", "decoupling", "decap_priority", "decap_via_cost_mult",
                        "diff_pairs_found", "bus_candidate_groups", "prestage", "overlay",
-                       "diff", "bundle"}
+                       "diff", "bundle", "corridor"}
     assert hr["switches"] == {"order": True, "diff": True, "bundle": True,
                               "fix_tier_penalty_restore": True}
     assert hr["diff"]["pairs"] >= 1

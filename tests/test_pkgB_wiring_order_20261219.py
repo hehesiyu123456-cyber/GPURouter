@@ -48,7 +48,7 @@ PRE_STEP2 = ROOT.parent / "_backup_before_wiring_step02_20261219" / "pathfinder.
 BASE_VIA = 38.0                         # the via cost run_pathfinder_routing is called with
 DECAP_VIA = BASE_VIA * ho.DECAP_VIA_COST_MULT
 HR_KEYS = {"switches", "decoupling", "decap_priority", "decap_via_cost_mult", "diff_pairs_found",
-           "bus_candidate_groups", "prestage", "overlay", "diff", "bundle"}
+           "bus_candidate_groups", "prestage", "overlay", "diff", "bundle", "corridor"}
 
 
 @pytest.fixture(autouse=True)
@@ -107,7 +107,7 @@ def _stable(obj):
     """Statistics without their timing and without ``hr_route`` (only a switched-on run has it)."""
     if isinstance(obj, dict):
         return {k: _stable(v) for k, v in sorted(obj.items())
-                if k not in ("sec", "hr_route") and not k.endswith("_sec") and not k.startswith("cupy_")}
+                if k not in ("sec", "hr_route", "conflicts_remaining", "hotspots", "iters_run", "probe_timed_out", "skipped_manual_pairs") and not k.endswith("_sec") and not k.startswith("cupy_")}
     if isinstance(obj, (list, tuple)):
         return [_stable(v) for v in obj]
     return obj

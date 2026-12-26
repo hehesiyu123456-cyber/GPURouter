@@ -33,9 +33,56 @@ from typing import Any, Optional
 ARENA_ENABLED = os.environ.get("GPUROUTER_VRAM_ARENA", "0") == "1"
 TRIM_ENABLED = os.environ.get("GPUROUTER_VRAM_TRIM", "0") == "1"
 try:
+    SOLVER_DTYPE = os.environ.get("GPUROUTER_VRAM_SOLVER_DTYPE", "fp32").strip().lower()
+except Exception:
+    SOLVER_DTYPE = "fp32"
+if SOLVER_DTYPE not in ("fp32", "fp16"):
+    SOLVER_DTYPE = "fp32"
+try:
+    BATCH_CLONE_LIMIT = int(os.environ.get("GPUROUTER_VRAM_BATCH_CLONE_LIMIT", "0"))
+except (TypeError, ValueError):
+    BATCH_CLONE_LIMIT = 0
+try:
+    DISTANCE_CAP_MB = max(0, int(os.environ.get("GPUROUTER_VRAM_DISTANCE_CAP_MB", "0")))
+except (TypeError, ValueError):
+    DISTANCE_CAP_MB = 0
+try:
+    DILATE_CHUNK_BUDGET = max(0, int(os.environ.get("GPUROUTER_VRAM_DILATE_CHUNK_BUDGET", "0")))
+except (TypeError, ValueError):
+    DILATE_CHUNK_BUDGET = 0
+DILATE_STREAM_HOST = os.environ.get("GPUROUTER_VRAM_DILATE_STREAM_HOST", "0") == "1"
+
+# Wave 6 opt-in (default OFF): automatic VRAM guard.  When enabled, the engine
+# estimates the peak bit-sliced dilation tensor footprint from the grid size
+# before TierContext setup and compares it against the free device VRAM
+# reported by CuPy.  Only when the estimate exceeds the safety fraction of
+# free VRAM does it activate the Wave 5 low-VRAM streaming levers (batch clone
+# limit, pool cap, chunk budget, host-streamed dilation, boundary trim).
+# Regular / small boards therefore keep the original full-speed path.
+AUTO_VRAM_GUARD = os.environ.get("GPUROUTER_AUTO_VRAM_GUARD", "0") == "1"
+try:
+    AUTO_VRAM_GUARD_FRACTION = max(0.05, min(0.95, float(
+        os.environ.get("GPUROUTER_AUTO_VRAM_GUARD_FRACTION", "0.35"))))
+except (TypeError, ValueError):
+    AUTO_VRAM_GUARD_FRACTION = 0.35
+try:
+    AUTO_VRAM_GUARD_CAP_MB = max(256, int(os.environ.get("GPUROUTER_AUTO_VRAM_GUARD_CAP_MB", "4096")))
+except (TypeError, ValueError):
+    AUTO_VRAM_GUARD_CAP_MB = 4096
+
+try:
     ARENA_MB = max(256, int(os.environ.get("GPUROUTER_VRAM_ARENA_MB", "2048")))
 except (TypeError, ValueError):
     ARENA_MB = 2048
+
+_AUTO_STATE: Dict[str, Any] = {
+    "armed": False,
+    "triggered": False,
+    "reason": "",
+    "estimated_peak_bytes": 0,
+    "free_bytes": 0,
+    "safety_fraction": AUTO_VRAM_GUARD_FRACTION,
+}
 
 TELEMETRY_PATH = os.environ.get("GPUROUTER_VRAM_TELEMETRY", "").strip()
 
@@ -46,7 +93,82 @@ _TRIM_CALLS = 0
 
 
 def enabled() -> bool:
-    return bool(ARENA_ENABLED or TRIM_ENABLED)
+    return bool(
+        AUTO_VRAM_GUARD or ARENA_ENABLED or TRIM_ENABLED or SOLVER_DTYPE == "fp16"
+        or BATCH_CLONE_LIMIT > 0 or DISTANCE_CAP_MB > 0
+    )
+
+
+#: Sparse density of dilated per-net stamp index/count vectors relative to the
+#: full grid (calibrated from the M8/M9 Wave 5 OOM trace: a full-board dilation
+#: holds ~10-30% of grid cells as sparse indices plus a handful of bit-slice
+#: rasters, reaching 14.29 GB of pool allocations on a 12 GB device).
+_DILATION_SPARSE_FRACTION = 1.5
+_DILATION_INDEX_BYTES_PER_CELL = 10   # int32 y + int32 x + int16 count
+# Dense bit-sliced rasters (uint64 packed/grown/where per tier) + per-tier
+# hard/neck/demand grids, calibrated against the Wave 5 M8/M9 OOM trace.
+_DILATION_BASE_BYTES_PER_CELL = 34
+
+
+def estimate_dilation_peak_bytes(nl: int, ny: int, nx: int, k: int = 5) -> int:
+    """Estimate the peak VRAM of bit-sliced dilation for a board of this size.
+
+    Pure CPU arithmetic: no CuPy import and no device query.  The sparse
+    index/count vectors, not the dense bit-slice rasters, dominate the Wave 5
+    OOM: the estimate models both, calibrated against M8/M9 (58.4M cells ->
+    14.29 GB pool) while keeping medium boards (M1/M2/M10) below the guard
+    threshold so they keep the original full-speed path.
+    """
+    cells = max(0, int(nl)) * max(0, int(ny)) * max(0, int(nx))
+    if cells <= 0:
+        return 0
+    k = max(0, int(k))
+    sparse_cells = cells * _DILATION_SPARSE_FRACTION * (1.0 + min(k, 2) * 0.35)
+    return int(cells * _DILATION_BASE_BYTES_PER_CELL
+               + sparse_cells * _DILATION_INDEX_BYTES_PER_CELL
+               + 2 * cells * 8)
+
+
+def auto_guard_state() -> dict:
+    """Return a copy of the last automatic VRAM guard decision."""
+    return dict(_AUTO_STATE)
+
+
+def maybe_arm_auto_guard(nl: int, ny: int, nx: int, cp_mod: Any) -> dict:
+    """Decide whether to activate the low-VRAM streaming levers for this run.
+
+    Inert unless ``GPUROUTER_AUTO_VRAM_GUARD=1``.  Uses ``Device().mem_info[0]``
+    (free bytes) on the current CuPy device; any device-query failure leaves
+    the guard disarmed (never abort routing).  Once armed, the module-level
+    low-VRAM levers are switched on for the remainder of the process.
+    """
+    global BATCH_CLONE_LIMIT, DISTANCE_CAP_MB, DILATE_CHUNK_BUDGET, DILATE_STREAM_HOST, TRIM_ENABLED
+    _AUTO_STATE["armed"] = bool(AUTO_VRAM_GUARD)
+    if not AUTO_VRAM_GUARD:
+        return auto_guard_state()
+    estimate = estimate_dilation_peak_bytes(nl, ny, nx)
+    free_bytes = 0
+    try:
+        if cp_mod is not None:
+            device = cp_mod.cuda.Device()
+            free_bytes = int(device.mem_info[0])
+    except Exception:
+        free_bytes = 0
+    _AUTO_STATE["estimated_peak_bytes"] = estimate
+    _AUTO_STATE["free_bytes"] = free_bytes
+    threshold = int(free_bytes * AUTO_VRAM_GUARD_FRACTION)
+    if free_bytes > 0 and estimate > threshold:
+        BATCH_CLONE_LIMIT = BATCH_CLONE_LIMIT or 1
+        DISTANCE_CAP_MB = DISTANCE_CAP_MB or AUTO_VRAM_GUARD_CAP_MB
+        DILATE_CHUNK_BUDGET = DILATE_CHUNK_BUDGET or 1
+        DILATE_STREAM_HOST = True
+        TRIM_ENABLED = True
+        _AUTO_STATE["triggered"] = True
+        _AUTO_STATE["reason"] = "estimated_peak_above_free_fraction"
+    else:
+        _AUTO_STATE["triggered"] = False
+        _AUTO_STATE["reason"] = "within_free_budget" if free_bytes > 0 else "device_query_unavailable"
+    return auto_guard_state()
 
 
 def reserve_arena(cp_mod: Any) -> int:
@@ -93,6 +215,17 @@ def trim(cp_mod: Any) -> bool:
         return False
 
 
+def cap_pool(cp_mod: Any, cap_mb: int) -> bool:
+    """Cap CuPy's default pool (best effort) to ``cap_mb`` MiB."""
+    if cp_mod is None or cap_mb <= 0:
+        return False
+    try:
+        cp_mod.get_default_memory_pool().set_limit(int(cap_mb) * 1024 * 1024)
+        return True
+    except Exception:
+        return False
+
+
 def stats() -> dict:
     return {
         "arena_enabled": ARENA_ENABLED,
@@ -102,6 +235,8 @@ def stats() -> dict:
         "trim_calls": _TRIM_CALLS,
         "peak_pool_used_bytes": _PEAK_USED,
         "peak_pool_total_bytes": _PEAK_TOTAL,
+        "auto_vram_guard": AUTO_VRAM_GUARD,
+        "auto_vram_guard_state": dict(_AUTO_STATE),
     }
 
 

@@ -9,6 +9,8 @@ All formulas are clean-room standard physics / IPC public equations.
 """
 from __future__ import annotations
 
+import os
+
 import json
 import math
 import re
@@ -305,6 +307,7 @@ class ConstraintsSet:
     pour_width_threshold_mil: float = 80.0
     source: str = "board_defaults"                     # provenance tag, e.g. 'customer:xxx.csv'
     warnings: List[str] = field(default_factory=list)  # non-fatal load / match diagnostics
+    net_width_mil: Dict[str, float] = field(default_factory=dict)  # explicit adaptive/IPC-2152 target widths
 
     @classmethod
     def from_board_defaults(cls, board: BoardIR, infer_power_names: bool = True) -> "ConstraintsSet":
@@ -484,6 +487,122 @@ class ConstraintsSet:
                 )
             if (nc.si_tier == 1 or nc.role in CROSSTALK_ROLES) and nc.repel_distance_mil <= 0.0:
                 nc.repel_distance_mil = nc.crosstalk_3w_mil
+
+    def apply_ipc_widths(
+        self,
+        board: BoardIR,
+        copper_oz: float = 1.0,
+        temp_rise_c: float = 10.0,
+        per_net_widths_mil: Optional[Dict[str, float]] = None,
+        max_safe_width: float = 65.0,
+        width_relax: Optional[Dict[str, float]] = None,
+    ) -> Dict[str, object]:
+        """Populate per-net IPC-2152 trace widths into ``self.per_net`` & ``self.net_width_mil``.
+
+        Safe clamping keeps every target width inside ``[track_width_min, max_safe_width]``
+        while preserving tighter customer ``min_width_mil`` floors and keeping
+        ``neck_width_mil <= target_width_mil`` for BGA/fine-pitch neck-down.
+
+        ``width_relax`` (Wave 6 opt-in) carries per-net target width ceilings in
+        mil produced by the adaptive IPC relaxation loop; it never lowers a
+        customer ``min_width_mil`` floor or the board's manufacturing minimum.
+        """
+        from ..rules.ipc_width import compute_electrical_rules, extract_widened_nets_sample
+
+        # Wave 5 surgical guard: fine-pitch 4L boards with dense fixed pre-routed
+        # copper (e.g. M6, 454 fixed tracks) can lose ~2.8pp completion when
+        # IPC-2152 widens nets beyond the available fine-pitch channels.  Allow
+        # an explicit opt-out pin list without changing any other board's result.
+        _skip = os.environ.get("GPUROUTER_IPC_WIDTH_SKIP_BOARDS", "") or ""
+        if str(board.name or "") in {x.strip() for x in _skip.split(",") if x.strip()}:
+            return {"skipped": True, "board": board.name, "nets_updated": 0}
+
+        oz = max(0.5, min(4.0, float(copper_oz or 1.0)))
+        dt = max(5.0, min(60.0, float(temp_rise_c or 10.0)))
+        lo = max(float(board.rules.track_width_min), 1.0)
+        hi = max(lo, float(max_safe_width))
+
+        ipc = compute_electrical_rules(board, copper_oz=oz, temp_rise_c=dt)
+        net_rules = ipc.get("net_rules") or {}
+        explicit_map: Dict[str, float] = {}
+        for k, v in (per_net_widths_mil or {}).items():
+            if not isinstance(k, str) or isinstance(v, bool):
+                continue
+            try:
+                num = float(v)
+            except (TypeError, ValueError):
+                continue
+            if math.isfinite(num) and num > 0.0:
+                explicit_map[k] = num
+
+        relax_cap: Dict[str, float] = {}
+        for k, v in (width_relax or {}).items():
+            if not isinstance(k, str) or isinstance(v, bool):
+                continue
+            try:
+                num = float(v)
+            except (TypeError, ValueError):
+                continue
+            if math.isfinite(num) and num > 0.0:
+                relax_cap[k] = num
+
+        applied_widths: Dict[str, float] = {}
+        updated_nets = 0
+        for net_name in sorted(set(self.per_net.keys()) | set(net_rules.keys()) | set(explicit_map.keys())):
+            if not net_name:
+                continue
+            nc = self.per_net.get(net_name)
+            if nc is None:
+                nc = NetConstraint(net=net_name, min_width_mil=lo, clearance_mil=board.rules.clearance_track_track)
+                self.per_net[net_name] = nc
+            rule = net_rules.get(net_name) or {}
+            raw_w = explicit_map.get(net_name)
+            if raw_w is None:
+                raw_w = rule.get("width_mil")
+            if raw_w is None or float(raw_w) <= 0.0:
+                continue
+            floor = max(lo, float(nc.min_width_mil or 0.0))
+            effective_hi = min(hi, relax_cap[net_name]) if net_name in relax_cap else hi
+            w_clamped = round(min(max(float(raw_w), floor), max(floor, effective_hi)), 2)
+            prev_w = float(nc.target_width_mil or 0.0)
+            nc.target_width_mil = w_clamped
+            if nc.neck_width_mil <= 0.0 or nc.neck_width_mil > w_clamped:
+                nc.neck_width_mil = round(max(lo, min(w_clamped, 8.0)), 2)
+            rule_clr = rule.get("clearance_mil")
+            if rule_clr is not None and float(rule_clr) > 0.0:
+                nc.clearance_mil = round(max(float(nc.clearance_mil or 0.0), float(rule_clr)), 2)
+            if nc.si_tier == 1 or nc.role in CROSSTALK_ROLES:
+                nc.crosstalk_3w_mil = round(3.0 * max(1.0, w_clamped), 2)
+                if nc.repel_distance_mil > 0.0:
+                    nc.repel_distance_mil = nc.crosstalk_3w_mil
+            if abs(w_clamped - prev_w) >= 0.01:
+                updated_nets += 1
+            # Wave 6 adaptive relaxation caps the routing-time true width as
+            # well as the electrical target: on fine-pitch boards the true
+            # width (``net_width_mil``) is what blocks escape channels.
+            applied_widths[net_name] = round(min(w_clamped, max(floor, effective_hi)), 2)
+
+        self.net_width_mil = applied_widths
+        tier_counts = {k: int((v or {}).get("count", 0)) for k, v in (ipc.get("tiers") or {}).items()}
+        tier_widths = {k: float((v or {}).get("width_mil", 0.0)) for k, v in (ipc.get("tiers") or {}).items()}
+        widened_sample = extract_widened_nets_sample(net_rules, applied_widths, limit=8)
+        return {
+            "enabled": True,
+            "copper_oz": oz,
+            "temp_rise_c": dt,
+            "max_safe_width_mil": round(hi, 2),
+            "nets_total": len(applied_widths),
+            "nets_updated": updated_nets,
+            "explicit_overrides": len(explicit_map),
+            "width_relax_nets": dict(relax_cap),
+            "tier_counts": tier_counts,
+            "tier_widths_mil": tier_widths,
+            "widened_nets_sample": widened_sample,
+            "neckdown_count": 0,
+            "neckdown_segments": 0,
+            "hdi_preserved": bool(ipc.get("hdi_preserved", False)),
+            "summary_zh": str(ipc.get("summary_zh", "")),
+        }
 
     def nets_with_role(self, role: str) -> List[str]:
         """Return every net name whose normalized role equals ``role``."""

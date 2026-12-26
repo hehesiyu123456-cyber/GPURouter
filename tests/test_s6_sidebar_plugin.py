@@ -417,7 +417,7 @@ def test_no_hardcoded_d_drive_in_s6_paths() -> None:
                 "extension/lceda-plugin/build.py",
                 "gpurouter/artifact_paths.py"):
         text = (REPO / rel).read_text(encoding="utf-8")
-        assert ("D:\" + "AI\\GPU") not in text, rel
+        assert "D:\\AI\\GPU" not in text, rel
 
 
 def _load_e2e_module():

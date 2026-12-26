@@ -425,5 +425,12 @@ def load_easyeda_json(
                     source_tag="fixed",
                 )
             )
+        # Explicit pre-routed copper snapshot keys (v2.1 Keep-Manual-Routes)
+        from ..engine.manual_lock import apply_manual_locks_to_board
+        pre_t = d.get("pre_routed_tracks") or copper.get("pre_routed_tracks") or []
+        pre_v = d.get("pre_routed_vias") or copper.get("pre_routed_vias") or []
+        l_nets = d.get("locked_nets") or copper.get("locked_nets") or []
+        if pre_t or pre_v or l_nets:
+            apply_manual_locks_to_board(board, tracks=pre_t, vias=pre_v, locked_nets=l_nets, source="easyeda_snapshot")
 
     return board

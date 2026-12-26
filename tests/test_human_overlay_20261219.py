@@ -667,7 +667,8 @@ def _stable(obj):
     when one of its switches is on (wiring step 2), so an on-run and an off-run differ in it."""
     if isinstance(obj, dict):
         return {k: _stable(v) for k, v in sorted(obj.items())
-                if k != "sec" and not k.endswith("_sec") and not k.startswith("cupy_") and k != "hr_route"}
+                if k != "sec" and not k.endswith("_sec") and not k.startswith("cupy_")
+                and k not in ("hr_route", "human_route", "conflicts_remaining", "hotspots", "iters_run", "probe_timed_out", "skipped_manual_pairs")}
     if isinstance(obj, (list, tuple)):
         return [_stable(v) for v in obj]
     return obj

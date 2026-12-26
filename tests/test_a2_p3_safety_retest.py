@@ -446,6 +446,10 @@ def _write_ui_report(monkeypatch, tmp_path: Path, report: DRCReport) -> dict:
     monkeypatch.setattr(ui, "ConstraintsSet", type(
         "CS", (), {"from_board_defaults": staticmethod(lambda b: object())}))
     monkeypatch.setattr(ui, "export_ses", lambda *a, **k: {"tracks": 0, "vias": 0})
+    from gpurouter import io as _io
+    monkeypatch.setattr(_io, "load_easyeda_json", lambda *a, **k: board)
+    from gpurouter.io import dsn_io as _dsn_io
+    monkeypatch.setattr(_dsn_io, "load_dsn", lambda *a, **k: board)
     monkeypatch.setattr(ui, "load_ses",
                         lambda *a, **k: (RouteResult(board.name), []))
     monkeypatch.setattr(ui, "BetaCodeLicensePolicy", lambda **k: type(

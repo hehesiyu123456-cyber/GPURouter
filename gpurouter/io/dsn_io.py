@@ -164,8 +164,16 @@ def load_dsn(path: str, keep_existing_wiring: bool = False) -> BoardIR:
                     rules.clearance_track_track = val
                     rules.clearance_via_track = val
                     rules.clearance_via_via = val
+                    # Preserve finer HDI board rules (< 3.5 mil) parsed from .dsn
+                    # instead of letting the 7.0 mil EasyEDA default override them.
+                    if val < 3.5:
+                        rules.clearance_hole_track = min(rules.clearance_hole_track, val)
             elif S.head(item) == "width" and len(item) >= 2:
-                rules.track_width_default = _f(item[1]) * scale
+                wval = _f(item[1]) * scale
+                rules.track_width_default = wval
+                # Preserve finer HDI board trace-width minima (< 3.5 mil).
+                if wval < 3.5:
+                    rules.track_width_min = min(rules.track_width_min, wval)
 
     vnode = S.child(st, "via")
     if vnode and len(vnode) > 1:

@@ -1,0 +1,946 @@
+{
+  "schema_version": "1.0.0",
+  "generated_at_utc": "2026-12-25T14:37:42.499043+00:00",
+  "host_gpu": "NVIDIA GeForce RTX 3070 (8GB)",
+  "board": {
+    "id": "RP2040_4L_MIT",
+    "upstream_repo": "https://github.com/Breadstick-Innovations/22008-RP2040-Dev-Board",
+    "license": "MIT",
+    "dsn_file": "D:\\AI\\GPU启发式布线\\scratch\\item31_contest_evidence\\benchmarks\\public_4l_qfn\\rp2040_4l_mit.dsn",
+    "dsn_sha256": "2e4844d747af7165e25c231b06d45450d28115ae6fc817142c6a90ab48b07580",
+    "layers": 4,
+    "layer_names": [
+      "TopLayer",
+      "Inner1",
+      "Inner2",
+      "BottomLayer"
+    ],
+    "routable_nets": 56,
+    "pads_total": 201,
+    "mst_connections": 142,
+    "rules": {
+      "clearance_mil": 5.0,
+      "track_width_mil": 6.0,
+      "via_diameter_mil": 18.11,
+      "via_drill_mil": 9.055
+    }
+  },
+  "canonical_gpurouter_ses": "D:\\AI\\GPU启发式布线\\scratch\\item31_contest_evidence\\benchmarks\\public_4l_qfn\\gpurouter_routed.ses",
+  "canonical_gpurouter_ses_sha256": "d82e21d12910a4645a61fdfc74ee0980a5dafba217a92f6644e6e3e8ff726950",
+  "fast_probe": {
+    "elapsed_s": 2.4161600999941584,
+    "total_tasks": 142,
+    "routed_tasks": 139,
+    "completion_pct": 97.88732394366197,
+    "unrouted_nets": [
+      "RP2040__MCU_QSPI_SCLK",
+      "RP2040__MCU_USB_D_P",
+      "SWCLK"
+    ],
+    "bottlenecks": [
+      {
+        "x0_mil": 190.0,
+        "y0_mil": 570.0,
+        "x1_mil": 380.0,
+        "y1_mil": 760.0,
+        "overflow_count": 26,
+        "blocked_nets": [
+          "RP2040__MCU_QSPI_SCLK"
+        ],
+        "nearby_components": [
+          "board_all"
+        ],
+        "advice_zh": "board_all 引脚扇出区拥堵（溢出 26 次），建议优化 board_all 周围退耦电容布局或增加信号层数"
+      },
+      {
+        "x0_mil": 380.0,
+        "y0_mil": 570.0,
+        "x1_mil": 570.0,
+        "y1_mil": 760.0,
+        "overflow_count": 26,
+        "blocked_nets": [
+          "RP2040__MCU_USB_D_P"
+        ],
+        "nearby_components": [
+          "board_all"
+        ],
+        "advice_zh": "board_all 引脚扇出区拥堵（溢出 26 次），建议优化 board_all 周围退耦电容布局或增加信号层数"
+      },
+      {
+        "x0_mil": 190.0,
+        "y0_mil": 760.0,
+        "x1_mil": 380.0,
+        "y1_mil": 950.0,
+        "overflow_count": 21,
+        "blocked_nets": [
+          "RP2040__MCU_QSPI_SCLK"
+        ],
+        "nearby_components": [
+          "board_all"
+        ],
+        "advice_zh": "board_all 引脚扇出区拥堵（溢出 21 次），建议优化 board_all 周围退耦电容布局或增加信号层数"
+      },
+      {
+        "x0_mil": 570.0,
+        "y0_mil": 380.0,
+        "x1_mil": 760.0,
+        "y1_mil": 570.0,
+        "overflow_count": 13,
+        "blocked_nets": [
+          "GND",
+          "GPIO19",
+          "GPIO20",
+          "N_3V3_LDO"
+        ],
+        "nearby_components": [
+          "board_all"
+        ],
+        "advice_zh": "board_all 引脚扇出区拥堵（溢出 13 次），建议优化 board_all 周围退耦电容布局或增加信号层数"
+      },
+      {
+        "x0_mil": 570.0,
+        "y0_mil": 570.0,
+        "x1_mil": 760.0,
+        "y1_mil": 760.0,
+        "overflow_count": 12,
+        "blocked_nets": [
+          "GND",
+          "GPIO21",
+          "GPIO22",
+          "N_3V3_LDO"
+        ],
+        "nearby_components": [
+          "board_all"
+        ],
+        "advice_zh": "board_all 引脚扇出区拥堵（溢出 12 次），建议优化 board_all 周围退耦电容布局或增加信号层数"
+      }
+    ],
+    "board_name": "RP2040_4L_MIT",
+    "time_budget_s": 12.0,
+    "iterations_run": 2,
+    "conflicts_remaining": 32,
+    "pitch_mil": 4.0,
+    "summary_zh": "快探完成（2.4s）：布通率 97.9% (139/142)，未布通 3 网，首要堵点：board_all 引脚扇出区拥堵（溢出 26 次），建议优化 board_all 周围退耦电容布局或增加信号层数",
+    "board_bounds": [
+      0.0,
+      0.0,
+      800.0,
+      1900.0
+    ]
+  },
+  "arms": {
+    "gpurouter_primary": {
+      "name": "gpurouter_v21_baseline",
+      "status": "DRC_PASS_PARTIAL",
+      "wall_sec": 16.646,
+      "ses_path": "D:\\AI\\GPU启发式布线\\scratch\\item31_contest_evidence\\qfn4l_runs\\gpurouter_v21_baseline.ses",
+      "ses_bytes": 101934,
+      "ses_sha256": "d82e21d12910a4645a61fdfc74ee0980a5dafba217a92f6644e6e3e8ff726950",
+      "ses_mtime_utc": "2026-12-25T14:36:13.981466+00:00",
+      "routed_tasks": 134,
+      "total_tasks": 142,
+      "task_completion_pct": 94.37,
+      "pads_connected_pct": 96.02,
+      "unconnected": {
+        "unconnected_pins": 8,
+        "unconnected_nets_count": 0,
+        "unconnected_nets": []
+      },
+      "layer_validity": {
+        "declared_layers": 4,
+        "invalid_tracks": 0,
+        "invalid_vias": 0,
+        "valid": true
+      },
+      "exact_drc": {
+        "available": true,
+        "clearance": 0,
+        "dangling": 0,
+        "unconnected": 8,
+        "connection_err": 8,
+        "warnings": 0,
+        "exact_drc_label": "0 / 0 / 0",
+        "pass_000": true,
+        "clearance_breakdown": {},
+        "min_violation_gap_mil": null,
+        "raw_summary": {
+          "passed": false,
+          "total": 8,
+          "counts": {
+            "Connection Error": 8
+          },
+          "sub_counts": {
+            "Unconnected Pin": 8
+          },
+          "elapsed_ms": 179.25
+        }
+      },
+      "geometry": {
+        "wirelength_mil": 39185.22,
+        "wirelength_mm": 995.305,
+        "bends_count": 1353,
+        "segment_count": 1839,
+        "angle_45_90_pct": 96.79,
+        "track_count": 460,
+        "via_count": 147,
+        "layers_used_tracks": {
+          "0": 282,
+          "1": 83,
+          "2": 51,
+          "3": 44
+        },
+        "distinct_width_count": 7,
+        "unique_widths_mil": [
+          5.0,
+          5.5,
+          5.86,
+          5.87,
+          6.0,
+          15.1,
+          20.0
+        ],
+        "min_width_mil": 5.0,
+        "max_width_mil": 20.0
+      },
+      "ipc_width_report": {
+        "nets_updated": null,
+        "nets_total": null,
+        "tier_counts": null,
+        "tier_widths_mil": null,
+        "summary_zh": "IPC-2152（1oz / ΔT=10°C / 4层 4-8L）：电源 4 网（12 mil）、差分 4 网（6/6 mil）、时钟 2 网（4.38/5.25 mil）、信号 46 网（6 mil）"
+      },
+      "adaptive_width_runtime": null,
+      "diff_length_match_runtime": {
+        "enabled": true,
+        "source": "human_diff+post_smooth",
+        "diff_pairs_detected": 2,
+        "diff_pairs_tuned": 2,
+        "max_skew_before_mil": 0.83,
+        "max_skew_after_mil": 0.83,
+        "pairs_detail": [
+          {
+            "pair": "RP2040__MCU_USB_D_N|RP2040__MCU_USB_D_P",
+            "before_mil": 0.25,
+            "after_mil": 0.25,
+            "status": "within"
+          },
+          {
+            "pair": "RP2040__USB_D_N|RP2040__USB_D_P",
+            "before_mil": 0.83,
+            "after_mil": 0.83,
+            "status": "within"
+          }
+        ],
+        "applied": true,
+        "reverted": false,
+        "reason": "all-pairs-within-tol"
+      },
+      "bus_iron": {
+        "enabled": true,
+        "applied": true,
+        "reverted": false,
+        "reason": "no legal alignment candidate",
+        "groups_scanned": 36,
+        "clusters_found": 1,
+        "chains_straightened": 12,
+        "vertices_removed": 1,
+        "segments_shifted": 0,
+        "redundant_removed": 0,
+        "nets_changed": 7,
+        "drc_calls": 4,
+        "drc_before": {
+          "clearance": 0,
+          "dangling": 0,
+          "unconnected": 8,
+          "connection": 8
+        },
+        "drc_after": {
+          "clearance": 0,
+          "dangling": 0,
+          "unconnected": 8,
+          "connection": 8
+        },
+        "elapsed_sec": 1.019,
+        "redundant_reverted": true
+      },
+      "ses_warnings_sample": []
+    },
+    "gpurouter_adaptive": {
+      "name": "gpurouter_v21_adaptive",
+      "status": "DRC_PASS_PARTIAL",
+      "wall_sec": 20.153,
+      "ses_path": "D:\\AI\\GPU启发式布线\\scratch\\item31_contest_evidence\\qfn4l_runs\\gpurouter_v21_adaptive.ses",
+      "ses_bytes": 93707,
+      "ses_sha256": "97e5622dd76ac14355bb130f9b9b0a84a9dfadc106e4876b5e8ad01c2d9d9733",
+      "ses_mtime_utc": "2026-12-25T14:35:57.053801+00:00",
+      "routed_tasks": 132,
+      "total_tasks": 142,
+      "task_completion_pct": 92.96,
+      "pads_connected_pct": 95.02,
+      "unconnected": {
+        "unconnected_pins": 10,
+        "unconnected_nets_count": 0,
+        "unconnected_nets": []
+      },
+      "layer_validity": {
+        "declared_layers": 4,
+        "invalid_tracks": 0,
+        "invalid_vias": 0,
+        "valid": true
+      },
+      "exact_drc": {
+        "available": true,
+        "clearance": 0,
+        "dangling": 0,
+        "unconnected": 10,
+        "connection_err": 10,
+        "warnings": 0,
+        "exact_drc_label": "0 / 0 / 0",
+        "pass_000": true,
+        "clearance_breakdown": {},
+        "min_violation_gap_mil": null,
+        "raw_summary": {
+          "passed": false,
+          "total": 10,
+          "counts": {
+            "Connection Error": 10
+          },
+          "sub_counts": {
+            "Unconnected Pin": 10
+          },
+          "elapsed_ms": 174.34
+        }
+      },
+      "geometry": {
+        "wirelength_mil": 38272.29,
+        "wirelength_mm": 972.116,
+        "bends_count": 1410,
+        "segment_count": 1818,
+        "angle_45_90_pct": 96.42,
+        "track_count": 379,
+        "via_count": 146,
+        "layers_used_tracks": {
+          "0": 260,
+          "1": 51,
+          "2": 42,
+          "3": 26
+        },
+        "distinct_width_count": 9,
+        "unique_widths_mil": [
+          5.0,
+          5.5,
+          5.86,
+          5.87,
+          6.0,
+          9.9,
+          12.0,
+          24.2,
+          34.0
+        ],
+        "min_width_mil": 5.0,
+        "max_width_mil": 34.0
+      },
+      "ipc_width_report": {
+        "nets_updated": null,
+        "nets_total": null,
+        "tier_counts": null,
+        "tier_widths_mil": null,
+        "summary_zh": "IPC-2152（1oz / ΔT=10°C / 4层 4-8L）：电源 4 网（12 mil）、差分 4 网（6/6 mil）、时钟 2 网（4.38/5.25 mil）、信号 46 网（6 mil）"
+      },
+      "adaptive_width_runtime": {
+        "enabled": true,
+        "copper_oz": 1.0,
+        "temp_rise_c": 10.0,
+        "max_safe_width_mil": 65.0,
+        "nets_total": 56,
+        "nets_updated": 10,
+        "explicit_overrides": 0,
+        "tier_counts": {
+          "power": 4,
+          "diff_pair": 4,
+          "clock": 2,
+          "signal": 46
+        },
+        "tier_widths_mil": {
+          "power": 12.0,
+          "diff_pair": 6.0,
+          "clock": 4.38,
+          "signal": 6.0
+        },
+        "widened_nets_sample": [
+          {
+            "net": "VBUS",
+            "role": "power",
+            "width_mil": 34.0,
+            "clearance_mil": 3.5
+          },
+          {
+            "net": "VIN",
+            "role": "power",
+            "width_mil": 34.0,
+            "clearance_mil": 3.5
+          },
+          {
+            "net": "GND",
+            "role": "power",
+            "width_mil": 12.0,
+            "clearance_mil": 3.5
+          },
+          {
+            "net": "N_3V3_LDO",
+            "role": "power",
+            "width_mil": 12.0,
+            "clearance_mil": 3.5
+          },
+          {
+            "net": "RP2040__MCU_USB_D_N",
+            "role": "diff_pair",
+            "width_mil": 6.0,
+            "clearance_mil": 6.0
+          },
+          {
+            "net": "RP2040__MCU_USB_D_P",
+            "role": "diff_pair",
+            "width_mil": 6.0,
+            "clearance_mil": 6.0
+          },
+          {
+            "net": "RP2040__USB_D_N",
+            "role": "diff_pair",
+            "width_mil": 6.0,
+            "clearance_mil": 6.0
+          },
+          {
+            "net": "RP2040__USB_D_P",
+            "role": "diff_pair",
+            "width_mil": 6.0,
+            "clearance_mil": 6.0
+          }
+        ],
+        "neckdown_count": 87,
+        "neckdown_segments": 166,
+        "hdi_preserved": false,
+        "summary_zh": "IPC-2152（1oz / ΔT=10°C / 4层 4-8L）：电源 4 网（12 mil）、差分 4 网（6/6 mil）、时钟 2 网（4.38/5.25 mil）、信号 46 网（6 mil）",
+        "bga_fields_count": 0
+      },
+      "diff_length_match_runtime": {
+        "enabled": true,
+        "source": "human_diff+post_smooth",
+        "diff_pairs_detected": 2,
+        "diff_pairs_tuned": 1,
+        "max_skew_before_mil": 19.3,
+        "max_skew_after_mil": 4.04,
+        "pairs_detail": [
+          {
+            "pair": "RP2040__MCU_USB_D_N|RP2040__MCU_USB_D_P",
+            "before_mil": 0.25,
+            "after_mil": 0.25,
+            "status": "within"
+          },
+          {
+            "pair": "RP2040__USB_D_N|RP2040__USB_D_P",
+            "before_mil": 19.3,
+            "after_mil": 4.04,
+            "status": "tuned"
+          }
+        ],
+        "applied": true,
+        "reverted": false,
+        "reason": "ok — 1/1 diff pairs skew-tuned, 0 unfixable pairs rolled back; ExactDRC no-worse"
+      },
+      "bus_iron": {
+        "enabled": true,
+        "applied": true,
+        "reverted": false,
+        "reason": "no legal alignment candidate",
+        "groups_scanned": 34,
+        "clusters_found": 2,
+        "chains_straightened": 24,
+        "vertices_removed": 1,
+        "segments_shifted": 1,
+        "redundant_removed": 12,
+        "nets_changed": 12,
+        "drc_calls": 4,
+        "drc_before": {
+          "clearance": 0,
+          "dangling": 0,
+          "unconnected": 10,
+          "connection": 10
+        },
+        "drc_after": {
+          "clearance": 0,
+          "dangling": 0,
+          "unconnected": 10,
+          "connection": 10
+        },
+        "elapsed_sec": 1.211
+      },
+      "ses_warnings_sample": []
+    },
+    "gpurouter_baseline": {
+      "name": "gpurouter_v21_baseline",
+      "status": "DRC_PASS_PARTIAL",
+      "wall_sec": 16.646,
+      "ses_path": "D:\\AI\\GPU启发式布线\\scratch\\item31_contest_evidence\\qfn4l_runs\\gpurouter_v21_baseline.ses",
+      "ses_bytes": 101934,
+      "ses_sha256": "d82e21d12910a4645a61fdfc74ee0980a5dafba217a92f6644e6e3e8ff726950",
+      "ses_mtime_utc": "2026-12-25T14:36:13.981466+00:00",
+      "routed_tasks": 134,
+      "total_tasks": 142,
+      "task_completion_pct": 94.37,
+      "pads_connected_pct": 96.02,
+      "unconnected": {
+        "unconnected_pins": 8,
+        "unconnected_nets_count": 0,
+        "unconnected_nets": []
+      },
+      "layer_validity": {
+        "declared_layers": 4,
+        "invalid_tracks": 0,
+        "invalid_vias": 0,
+        "valid": true
+      },
+      "exact_drc": {
+        "available": true,
+        "clearance": 0,
+        "dangling": 0,
+        "unconnected": 8,
+        "connection_err": 8,
+        "warnings": 0,
+        "exact_drc_label": "0 / 0 / 0",
+        "pass_000": true,
+        "clearance_breakdown": {},
+        "min_violation_gap_mil": null,
+        "raw_summary": {
+          "passed": false,
+          "total": 8,
+          "counts": {
+            "Connection Error": 8
+          },
+          "sub_counts": {
+            "Unconnected Pin": 8
+          },
+          "elapsed_ms": 179.25
+        }
+      },
+      "geometry": {
+        "wirelength_mil": 39185.22,
+        "wirelength_mm": 995.305,
+        "bends_count": 1353,
+        "segment_count": 1839,
+        "angle_45_90_pct": 96.79,
+        "track_count": 460,
+        "via_count": 147,
+        "layers_used_tracks": {
+          "0": 282,
+          "1": 83,
+          "2": 51,
+          "3": 44
+        },
+        "distinct_width_count": 7,
+        "unique_widths_mil": [
+          5.0,
+          5.5,
+          5.86,
+          5.87,
+          6.0,
+          15.1,
+          20.0
+        ],
+        "min_width_mil": 5.0,
+        "max_width_mil": 20.0
+      },
+      "ipc_width_report": {
+        "nets_updated": null,
+        "nets_total": null,
+        "tier_counts": null,
+        "tier_widths_mil": null,
+        "summary_zh": "IPC-2152（1oz / ΔT=10°C / 4层 4-8L）：电源 4 网（12 mil）、差分 4 网（6/6 mil）、时钟 2 网（4.38/5.25 mil）、信号 46 网（6 mil）"
+      },
+      "adaptive_width_runtime": null,
+      "diff_length_match_runtime": {
+        "enabled": true,
+        "source": "human_diff+post_smooth",
+        "diff_pairs_detected": 2,
+        "diff_pairs_tuned": 2,
+        "max_skew_before_mil": 0.83,
+        "max_skew_after_mil": 0.83,
+        "pairs_detail": [
+          {
+            "pair": "RP2040__MCU_USB_D_N|RP2040__MCU_USB_D_P",
+            "before_mil": 0.25,
+            "after_mil": 0.25,
+            "status": "within"
+          },
+          {
+            "pair": "RP2040__USB_D_N|RP2040__USB_D_P",
+            "before_mil": 0.83,
+            "after_mil": 0.83,
+            "status": "within"
+          }
+        ],
+        "applied": true,
+        "reverted": false,
+        "reason": "all-pairs-within-tol"
+      },
+      "bus_iron": {
+        "enabled": true,
+        "applied": true,
+        "reverted": false,
+        "reason": "no legal alignment candidate",
+        "groups_scanned": 36,
+        "clusters_found": 1,
+        "chains_straightened": 12,
+        "vertices_removed": 1,
+        "segments_shifted": 0,
+        "redundant_removed": 0,
+        "nets_changed": 7,
+        "drc_calls": 4,
+        "drc_before": {
+          "clearance": 0,
+          "dangling": 0,
+          "unconnected": 8,
+          "connection": 8
+        },
+        "drc_after": {
+          "clearance": 0,
+          "dangling": 0,
+          "unconnected": 8,
+          "connection": 8
+        },
+        "elapsed_sec": 1.019,
+        "redundant_reverted": true
+      },
+      "ses_warnings_sample": []
+    },
+    "gpurouter_fine1mil": {
+      "name": "gpurouter_v21_fine1mil",
+      "status": "DRC_PASS_PARTIAL",
+      "wall_sec": 76.424,
+      "ses_path": "D:\\AI\\GPU启发式布线\\scratch\\item31_contest_evidence\\qfn4l_runs\\gpurouter_v21_fine1mil.ses",
+      "ses_bytes": 84937,
+      "ses_sha256": "e36c6e3929fd220d31ccf588c2ef119f9ac932f800480264c4f5d0b10d41cabb",
+      "ses_mtime_utc": "2026-12-25T14:37:30.679576+00:00",
+      "routed_tasks": 126,
+      "total_tasks": 142,
+      "task_completion_pct": 88.73,
+      "pads_connected_pct": 92.04,
+      "unconnected": {
+        "unconnected_pins": 16,
+        "unconnected_nets_count": 0,
+        "unconnected_nets": []
+      },
+      "layer_validity": {
+        "declared_layers": 4,
+        "invalid_tracks": 0,
+        "invalid_vias": 0,
+        "valid": true
+      },
+      "exact_drc": {
+        "available": true,
+        "clearance": 0,
+        "dangling": 0,
+        "unconnected": 16,
+        "connection_err": 16,
+        "warnings": 0,
+        "exact_drc_label": "0 / 0 / 0",
+        "pass_000": true,
+        "clearance_breakdown": {},
+        "min_violation_gap_mil": null,
+        "raw_summary": {
+          "passed": false,
+          "total": 16,
+          "counts": {
+            "Connection Error": 16
+          },
+          "sub_counts": {
+            "Unconnected Pin": 16
+          },
+          "elapsed_ms": 354.26
+        }
+      },
+      "geometry": {
+        "wirelength_mil": 32731.15,
+        "wirelength_mm": 831.371,
+        "bends_count": 1067,
+        "segment_count": 1525,
+        "angle_45_90_pct": 94.36,
+        "track_count": 379,
+        "via_count": 123,
+        "layers_used_tracks": {
+          "0": 252,
+          "1": 56,
+          "2": 45,
+          "3": 26
+        },
+        "distinct_width_count": 7,
+        "unique_widths_mil": [
+          5.0,
+          5.5,
+          5.86,
+          5.87,
+          6.0,
+          15.1,
+          20.0
+        ],
+        "min_width_mil": 5.0,
+        "max_width_mil": 20.0
+      },
+      "ipc_width_report": {
+        "nets_updated": null,
+        "nets_total": null,
+        "tier_counts": null,
+        "tier_widths_mil": null,
+        "summary_zh": "IPC-2152（1oz / ΔT=10°C / 4层 4-8L）：电源 4 网（12 mil）、差分 4 网（6/6 mil）、时钟 2 网（4.38/5.25 mil）、信号 46 网（6 mil）"
+      },
+      "adaptive_width_runtime": null,
+      "diff_length_match_runtime": {
+        "enabled": true,
+        "source": "human_diff+post_smooth",
+        "diff_pairs_detected": 2,
+        "diff_pairs_tuned": 1,
+        "max_skew_before_mil": 262.74,
+        "max_skew_after_mil": 142.79,
+        "pairs_detail": [
+          {
+            "pair": "RP2040__MCU_USB_D_N|RP2040__MCU_USB_D_P",
+            "before_mil": 0.37,
+            "after_mil": 0.37,
+            "status": "within"
+          },
+          {
+            "pair": "RP2040__USB_D_N|RP2040__USB_D_P",
+            "before_mil": 262.74,
+            "after_mil": 142.79,
+            "status": "tuned"
+          }
+        ],
+        "applied": true,
+        "reverted": false,
+        "reason": "ok — 1/1 diff pairs skew-tuned, 0 unfixable pairs rolled back; ExactDRC no-worse"
+      },
+      "bus_iron": {
+        "enabled": true,
+        "applied": true,
+        "reverted": false,
+        "reason": "no legal alignment candidate",
+        "groups_scanned": 36,
+        "clusters_found": 3,
+        "chains_straightened": 6,
+        "vertices_removed": 0,
+        "segments_shifted": 0,
+        "redundant_removed": 3,
+        "nets_changed": 4,
+        "drc_calls": 4,
+        "drc_before": {
+          "clearance": 0,
+          "dangling": 0,
+          "unconnected": 16,
+          "connection": 16
+        },
+        "drc_after": {
+          "clearance": 0,
+          "dangling": 0,
+          "unconnected": 16,
+          "connection": 16
+        },
+        "elapsed_sec": 1.939
+      },
+      "ses_warnings_sample": []
+    },
+    "freerouting_v260": {
+      "name": "FreeRouting CLI v2.6.0 (CPU)",
+      "cmd": "C:\\Temp\\gpur_tools\\freerouting\\bin\\freerouting-cli.exe -de C:\\Temp\\gpur_rp2040\\rp2040_4l_mit.dsn -do C:\\Temp\\gpur_rp2040\\freerouting_rp2040.ses -mp 20",
+      "returncode": 0,
+      "timed_out": false,
+      "timeout_sec": 300,
+      "wall_sec": 10.055,
+      "ses_exists": true,
+      "status": "DRC_FAIL",
+      "ses_path": "D:\\AI\\GPU启发式布线\\scratch\\item31_contest_evidence\\qfn4l_runs\\freerouting_rp2040.ses",
+      "ses_bytes": 51733,
+      "ses_sha256": "b47a9a921f00485cae17be94e20ec9ff83da8feeda75fd72a941e4f2961e4b98",
+      "pads_connected_pct": 100.0,
+      "unconnected": {
+        "unconnected_pins": 0,
+        "unconnected_nets_count": 0,
+        "unconnected_nets": []
+      },
+      "layer_validity": {
+        "declared_layers": 4,
+        "invalid_tracks": 0,
+        "invalid_vias": 0,
+        "valid": true
+      },
+      "exact_drc": {
+        "available": true,
+        "clearance": 4,
+        "dangling": 0,
+        "unconnected": 0,
+        "connection_err": 0,
+        "warnings": 0,
+        "exact_drc_label": "4 / 0 / 0",
+        "pass_000": false,
+        "clearance_breakdown": {
+          "Copper to Board Edge": 4
+        },
+        "min_violation_gap_mil": null,
+        "raw_summary": {
+          "passed": false,
+          "total": 4,
+          "counts": {
+            "Clearance Error": 4
+          },
+          "sub_counts": {
+            "Copper to Board Edge": 4
+          },
+          "elapsed_ms": 242.43
+        }
+      },
+      "geometry": {
+        "wirelength_mil": 38258.68,
+        "wirelength_mm": 971.771,
+        "bends_count": 236,
+        "segment_count": 575,
+        "angle_45_90_pct": 100.0,
+        "track_count": 339,
+        "via_count": 60,
+        "layers_used_tracks": {
+          "0": 277,
+          "1": 41,
+          "2": 15,
+          "3": 6
+        },
+        "distinct_width_count": 1,
+        "unique_widths_mil": [
+          6.0
+        ],
+        "min_width_mil": 6.0,
+        "max_width_mil": 6.0
+      },
+      "ses_warnings_sample": []
+    },
+    "pcb_autorouter_v14807": {
+      "name": "PCB AutoRouter v1.4807 (CPU)",
+      "cmd": "C:\\Program Files\\PCBAutoRouter\\pcb_autorouter.exe -i D:\\AI\\GPU启发式布线\\scratch\\item31_contest_evidence\\benchmarks\\public_4l_qfn\\rp2040_4l_mit.dsn -a -o D:\\AI\\GPU启发式布线\\scratch\\item31_contest_evidence\\qfn4l_runs\\par_rp2040.ses",
+      "returncode": 1,
+      "timed_out": false,
+      "wall_sec": 0.366,
+      "ses_exists": false,
+      "verbatim_output": "Error: design exceeds free version limits (pins=201 nets=56 layers=4), please upgrade to Pro",
+      "status": "PAYWALL_LOCKED"
+    },
+    "author_original": {
+      "name": "人工原铜（RP2040 MIT 作者原版）",
+      "status": "AUTHOR_REF",
+      "wall_sec": null,
+      "note": "原板含 4 个 GND 覆铜区（F.Cu×3 + In1/In2 平面）；裸走线口径下部分 GND 焊盘经覆铜直连，故 ExactDRC 未连接项包含覆铜直连 GND 焊盘。",
+      "pads_connected_pct": 80.6,
+      "unconnected": {
+        "unconnected_pins": 92,
+        "unconnected_nets_count": 0,
+        "unconnected_nets": []
+      },
+      "layer_validity": {
+        "declared_layers": 4,
+        "invalid_tracks": 0,
+        "invalid_vias": 0,
+        "valid": true
+      },
+      "exact_drc": {
+        "available": true,
+        "clearance": 37,
+        "dangling": 53,
+        "unconnected": 39,
+        "connection_err": 92,
+        "warnings": 0,
+        "exact_drc_label": "37 / 53 / 0",
+        "pass_000": false,
+        "clearance_breakdown": {
+          "Pad to Track": 30,
+          "Track to Track": 4,
+          "Track to Via": 3
+        },
+        "min_violation_gap_mil": null,
+        "raw_summary": {
+          "passed": false,
+          "total": 129,
+          "counts": {
+            "Connection Error": 92,
+            "Clearance Error": 37
+          },
+          "sub_counts": {
+            "Unconnected Pin": 39,
+            "Dangling Copper": 53,
+            "Pad to Track": 30,
+            "Track to Track": 4,
+            "Track to Via": 3
+          },
+          "elapsed_ms": 404.4
+        }
+      },
+      "geometry": {
+        "wirelength_mil": 32769.93,
+        "wirelength_mm": 832.356,
+        "bends_count": 0,
+        "segment_count": 532,
+        "angle_45_90_pct": 100.0,
+        "track_count": 532,
+        "via_count": 112,
+        "layers_used_tracks": {
+          "0": 422,
+          "3": 110
+        },
+        "distinct_width_count": 5,
+        "unique_widths_mil": [
+          7.87,
+          10.28,
+          11.81,
+          19.69,
+          29.53
+        ],
+        "min_width_mil": 7.87,
+        "max_width_mil": 29.53
+      },
+      "author_copper_meta": {
+        "segments_total": 532,
+        "segments_by_layer": {
+          "F.Cu": 422,
+          "B.Cu": 110
+        },
+        "vias_total": 112,
+        "via_sizes_mm": {
+          "0.46x0.2": 96,
+          "0.7x0.3": 16
+        },
+        "wirelength_mm": 832.357,
+        "wirelength_mil": 32769.94,
+        "angle_45_90_pct": 100.0,
+        "widths_mm": {
+          "0.2": 351,
+          "0.261": 34,
+          "0.3": 7,
+          "0.5": 46,
+          "0.75": 94
+        },
+        "widths_mil": [
+          7.87,
+          10.28,
+          11.81,
+          19.69,
+          29.53
+        ],
+        "distinct_widths": 5,
+        "zones_count": 4,
+        "zones_note": "GND copper zones on F.Cu (3) and In1.Cu/In2.Cu (1 shared declaration)",
+        "coord_alignment_pad_hits": "231/1064"
+      }
+    }
+  },
+  "locks_all_ok": true,
+  "locks_status": {
+    "gpurouter/drc/exact_drc.py": true,
+    "tests/test_framework_c0.py": true,
+    "gpurouter/core/license_guard.py": true
+  }
+}

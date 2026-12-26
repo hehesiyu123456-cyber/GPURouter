@@ -57,7 +57,138 @@ from .human_common import (
     categorise_nets, drc_key_counts, drc_regressed, judge_board, judge_net,
 )
 
+# Backward-compatible snapshot attribute (do not gate runtime activation on this;
+# use ``is_human_diff_enabled()`` so preset/env changes after import take effect).
 HUMAN_DIFF_ENABLED = os.environ.get("GPUROUTER_HUMAN_DIFF", "0") == "1"
+
+
+def is_human_diff_enabled(explicit: Optional[bool] = None) -> bool:
+    """Runtime check for differential-pair length matching activation.
+
+    Precedence:
+    1. ``explicit`` (when not ``None``) wins outright.
+    2. Otherwise active when either ``GPUROUTER_HUMAN_DIFF=1`` or
+       ``GPUROUTER_HR_DIFF=1`` is set in the process environment.
+    3. Returns ``False`` when both env vars are unset or ``0``.
+    """
+    if explicit is not None:
+        return bool(explicit)
+    return (
+        (os.environ.get("GPUROUTER_HUMAN_DIFF", "0") or "").strip() == "1"
+        or (os.environ.get("GPUROUTER_HR_DIFF", "0") or "").strip() == "1"
+    )
+
+
+def summarize_diff_telemetry(
+    hd_report: Optional[Dict[str, Any]],
+    smooth_diff_skew: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Build concise UI-friendly diff-pair tuning telemetry from engine reports.
+
+    Supports both ``apply_human_diff`` and ``post_smooth.tune_diff_skew`` (or
+    both combined), returning unified summary metrics plus ``pairs_detail``
+    (up to 10 entries with ``pair``, ``before_mil``, ``after_mil``, ``status``).
+    """
+    hd = hd_report if isinstance(hd_report, dict) else {}
+    sm = smooth_diff_skew if isinstance(smooth_diff_skew, dict) else {}
+
+    has_hd = bool(hd)
+    has_sm = bool(sm) and (
+        int(sm.get("pairs", 0) or 0) > 0
+        or int(sm.get("trombones", 0) or 0) > 0
+        or bool(sm.get("skew_before"))
+        or bool(sm.get("skew_after"))
+        or bool(sm.get("reverted", False))
+    )
+    if has_hd and has_sm:
+        source = "human_diff+post_smooth"
+    elif has_hd:
+        source = "human_diff"
+    elif has_sm:
+        source = "post_smooth"
+    else:
+        source = "none"
+
+    details = hd.get("pair_details") or []
+    before_vals: List[float] = []
+    after_vals: List[float] = []
+    pairs_detail: List[Dict[str, Any]] = []
+
+    if details:
+        for d in details:
+            if not isinstance(d, dict):
+                continue
+            status = str(d.get("status") or "unknown")
+            if status == "invalid":
+                continue
+            try:
+                sb = float(d.get("skew_before", 0.0))
+                sa = float(d.get("skew_after", 0.0))
+            except (TypeError, ValueError):
+                continue
+            before_vals.append(sb)
+            after_vals.append(sa)
+            if len(pairs_detail) < 10:
+                pairs_detail.append({
+                    "pair": str(d.get("pair") or "-"),
+                    "before_mil": round(sb, 2),
+                    "after_mil": round(sa, 2),
+                    "status": status,
+                })
+    else:
+        sb_map = dict(hd.get("skew_before") or {}) if isinstance(hd.get("skew_before"), dict) else {}
+        sa_map = dict(hd.get("skew_after") or {}) if isinstance(hd.get("skew_after"), dict) else {}
+        if not sb_map and isinstance(sm.get("skew_before"), dict):
+            sb_map = dict(sm.get("skew_before") or {})
+        if not sa_map and isinstance(sm.get("skew_after"), dict):
+            sa_map = dict(sm.get("skew_after") or {})
+        fail_map = sm.get("fail_reason") if isinstance(sm.get("fail_reason"), dict) else {}
+
+        all_keys = sorted(set(sb_map.keys()) | set(sa_map.keys()))
+        for key in all_keys:
+            try:
+                sb = float(sb_map.get(key, sa_map.get(key, 0.0)))
+                sa = float(sa_map.get(key, sb))
+            except (TypeError, ValueError):
+                continue
+            before_vals.append(sb)
+            after_vals.append(sa)
+            if len(pairs_detail) < 10:
+                finfo = fail_map.get(key) if isinstance(fail_map.get(key), dict) else {}
+                reason = str(finfo.get("reason") or "")
+                if reason == "already-pass":
+                    status = "within"
+                elif int(finfo.get("applied_trombones", 0) or 0) > 0 or sa < sb - 0.05:
+                    status = "tuned"
+                elif reason:
+                    status = reason
+                else:
+                    status = "within" if sa <= sb + 0.05 else "untuned"
+                pairs_detail.append({
+                    "pair": str(key),
+                    "before_mil": round(sb, 2),
+                    "after_mil": round(sa, 2),
+                    "status": status,
+                })
+
+    detected = int(hd.get("pairs_total", 0) or sm.get("pairs", 0) or len(pairs_detail))
+    tuned = int(hd.get("pairs_tuned", 0) or sm.get("trombones", 0) or 0)
+    reverted = bool(hd.get("reverted", False) or sm.get("reverted", False))
+    if reverted:
+        tuned = 0
+    enabled = bool(hd.get("enabled", has_sm))
+    return {
+        "enabled": enabled,
+        "source": source,
+        "diff_pairs_detected": detected,
+        "diff_pairs_tuned": tuned,
+        "max_skew_before_mil": round(max(before_vals), 2) if before_vals else 0.0,
+        "max_skew_after_mil": round(max(after_vals), 2) if after_vals else 0.0,
+        "pairs_detail": pairs_detail,
+        "applied": bool(hd.get("applied", False) or (sm.get("trombones", 0) or 0) > 0),
+        "reverted": reverted,
+        "reason": str(hd.get("reason") or sm.get("revert_reason") or ""),
+    }
 
 # --- meander geometry (mil) -------------------------------------------------
 MIN_STRAIGHT_MIL = 8.0        # ignore tiny fanout stubs
@@ -754,7 +885,7 @@ def _record_pair_details(report: Dict, pairs: Dict[str, Tuple[str, str]],
 def apply_human_diff(
     board: BoardIR,
     result: RouteResult,
-    enabled: bool = True,
+    enabled: Optional[bool] = True,
     constraints: Optional[ConstraintsSet] = None,
 ) -> Tuple[RouteResult, Dict]:
     """Return a skew-tuned RouteResult plus telemetry (input immutable).
@@ -812,9 +943,10 @@ def apply_human_diff(
       ``no_space`` pairs, and on whole-board rollback (nothing of the edits is
       in the returned tracks then).
     """
+    active = is_human_diff_enabled(enabled)
     t0 = time.perf_counter()
     report: Dict = {
-        "enabled": enabled, "applied": False, "reverted": False, "reason": "",
+        "enabled": active, "applied": False, "reverted": False, "reason": "",
         "pairs_total": 0, "pairs_skinny": 0, "pairs_tuned": 0,
         "pairs_reverted": 0, "skew_before": {}, "skew_after": {},
         "drc_before": {}, "drc_after": {}, "elapsed_sec": 0.0,
@@ -823,8 +955,8 @@ def apply_human_diff(
         "total_length_pairs_within_tol_before": 0,
         "total_length_pairs_within_tol_after": 0, "pairs_all_escape_stubs": 0,
     }
-    if not enabled or not result.tracks:
-        report["reason"] = "disabled" if not enabled else "no_tracks"
+    if not active or not result.tracks:
+        report["reason"] = "disabled" if not active else "no_tracks"
         report["elapsed_sec"] = round(time.perf_counter() - t0, 3)
         return result, report
 

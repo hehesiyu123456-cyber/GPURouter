@@ -1,0 +1,205 @@
+{
+  "generated_at_utc": "2026-12-25T14:38:02.791753+00:00",
+  "host_gpu": "NVIDIA GeForce RTX 3070 (8GB)",
+  "cases": {
+    "congestion_N2_unsolvable": {
+      "label": "congestion_N2_unsolvable",
+      "dsn_file": "D:\\AI\\GPU启发式布线\\scratch\\rejection_remediation_20261217\\GPURouter-Review-Pack\\boards\\congestion_N2_unsolvable.dsn",
+      "dsn_sha256": "f1ab953304c82672519197be8f9ae89884311e05bcf269f5481ed659d5f20587",
+      "layers": 2,
+      "routable_nets": 11,
+      "fast_probe": {
+        "elapsed_s": 0.2629553000006126,
+        "total_tasks": 11,
+        "routed_tasks": 11,
+        "completion_pct": 100.0,
+        "unrouted_nets": [],
+        "bottlenecks": [],
+        "board_name": "congestion_N2_unsolvable",
+        "time_budget_s": 10.0,
+        "iterations_run": 1,
+        "conflicts_remaining": 0,
+        "pitch_mil": 4.0,
+        "summary_zh": "快探完成（0.3s）：布通率 100.0% (11/11)，未发现明显通道拥堵堵点！",
+        "board_bounds": [
+          50.0,
+          225.0,
+          1918.0,
+          925.0
+        ]
+      },
+      "wall_sec": 0.531,
+      "routed_tasks": 11,
+      "total_tasks": 11,
+      "completion_pct": 100.0,
+      "exact_drc": {
+        "clearance": 0,
+        "dangling": 0,
+        "unconnected_pins": 0,
+        "ses_warnings": 0,
+        "exact_drc_label": "0 / 0 / 0"
+      },
+      "unconnected_nets": [],
+      "ses_path": "D:\\AI\\GPU启发式布线\\scratch\\item31_contest_evidence\\n2_runs\\congestion_N2_unsolvable.ses",
+      "ses_sha256": "9c0db3d63cc791ee3e8201f6a4a3d9d5c4d3cc2abc64c56838873f5796d2fe26",
+      "honesty_disclosure": "诚实披露未布通：0 条连接未强塞违例走线，Clearance=0, Dangling=0。"
+    },
+    "congestion_N2_keepout": {
+      "label": "congestion_N2_keepout",
+      "dsn_file": "D:\\AI\\GPU启发式布线\\scratch\\rejection_remediation_20261217\\GPURouter-Review-Pack\\boards\\congestion_N2_keepout.dsn",
+      "dsn_sha256": "200a67d0e0093a1ec7e3aa421edfda81fe3a6b165038b84d175a55e9d0a8ca1f",
+      "layers": 2,
+      "routable_nets": 2,
+      "fast_probe": {
+        "elapsed_s": 0.020814499992411584,
+        "total_tasks": 2,
+        "routed_tasks": 2,
+        "completion_pct": 100.0,
+        "unrouted_nets": [],
+        "bottlenecks": [],
+        "board_name": "congestion_negative_2layer",
+        "time_budget_s": 10.0,
+        "iterations_run": 1,
+        "conflicts_remaining": 0,
+        "pitch_mil": 4.0,
+        "summary_zh": "快探完成（0.0s）：布通率 100.0% (2/2)，未发现明显通道拥堵堵点！",
+        "board_bounds": [
+          0.0,
+          100.0,
+          900.0,
+          800.0
+        ]
+      },
+      "wall_sec": 0.038,
+      "routed_tasks": 2,
+      "total_tasks": 2,
+      "completion_pct": 100.0,
+      "exact_drc": {
+        "clearance": 0,
+        "dangling": 0,
+        "unconnected_pins": 0,
+        "ses_warnings": 0,
+        "exact_drc_label": "0 / 0 / 0"
+      },
+      "unconnected_nets": [],
+      "ses_path": "D:\\AI\\GPU启发式布线\\scratch\\item31_contest_evidence\\n2_runs\\congestion_N2_keepout.ses",
+      "ses_sha256": "915b93f1407d425360830d804fe61edb8be1b15130fd80237f02628335dce574",
+      "honesty_disclosure": "诚实披露未布通：0 条连接未强塞违例走线，Clearance=0, Dangling=0。"
+    },
+    "congestion_N2_sealed_wall": {
+      "label": "congestion_N2_sealed_wall",
+      "dsn_file": "D:\\AI\\GPU启发式布线\\scratch\\item31_contest_evidence\\n2_runs\\congestion_N2_sealed_wall.dsn",
+      "dsn_sha256": "19c42c0cd4bbf46288cac14a44425fcd3477a5005473607087aaa4db3d8cd7dc",
+      "layers": 2,
+      "routable_nets": 2,
+      "fast_probe": {
+        "elapsed_s": 0.17493420001119375,
+        "total_tasks": 2,
+        "routed_tasks": 0,
+        "completion_pct": 0.0,
+        "unrouted_nets": [
+          "N1",
+          "N2"
+        ],
+        "bottlenecks": [
+          {
+            "x0_mil": 0.0,
+            "y0_mil": 180.0,
+            "x1_mil": 180.0,
+            "y1_mil": 360.0,
+            "overflow_count": 2,
+            "blocked_nets": [
+              "N1"
+            ],
+            "nearby_components": [
+              "R1"
+            ],
+            "advice_zh": "R1 周边走线拥堵（溢出 2 次），建议调整 R1 位置/旋转角度或适当放宽局部走线通道"
+          },
+          {
+            "x0_mil": 720.0,
+            "y0_mil": 180.0,
+            "x1_mil": 900.0,
+            "y1_mil": 360.0,
+            "overflow_count": 2,
+            "blocked_nets": [
+              "N1"
+            ],
+            "nearby_components": [
+              "C1"
+            ],
+            "advice_zh": "C1 周边走线拥堵（溢出 2 次），建议调整 C1 位置/旋转角度或适当放宽局部走线通道"
+          },
+          {
+            "x0_mil": 0.0,
+            "y0_mil": 540.0,
+            "x1_mil": 180.0,
+            "y1_mil": 720.0,
+            "overflow_count": 2,
+            "blocked_nets": [
+              "N2"
+            ],
+            "nearby_components": [
+              "R2"
+            ],
+            "advice_zh": "R2 周边走线拥堵（溢出 2 次），建议调整 R2 位置/旋转角度或适当放宽局部走线通道"
+          },
+          {
+            "x0_mil": 720.0,
+            "y0_mil": 540.0,
+            "x1_mil": 900.0,
+            "y1_mil": 720.0,
+            "overflow_count": 2,
+            "blocked_nets": [
+              "N2"
+            ],
+            "nearby_components": [
+              "C2"
+            ],
+            "advice_zh": "C2 周边走线拥堵（溢出 2 次），建议调整 C2 位置/旋转角度或适当放宽局部走线通道"
+          },
+          {
+            "x0_mil": 360.0,
+            "y0_mil": 180.0,
+            "x1_mil": 540.0,
+            "y1_mil": 360.0,
+            "overflow_count": 1,
+            "blocked_nets": [
+              "N1"
+            ],
+            "nearby_components": [
+              "C1",
+              "R1",
+              "C2",
+              "R2"
+            ],
+            "advice_zh": "C1 与 R1 之间通道拥堵（溢出 1 次），建议拉大器件间距或旋转 C1 方向以打通走廊"
+          }
+        ],
+        "board_name": "congestion_N2_sealed_wall",
+        "time_budget_s": 10.0,
+        "iterations_run": 2,
+        "conflicts_remaining": 0,
+        "pitch_mil": 4.0,
+        "summary_zh": "快探完成（0.2s）：布通率 0.0% (0/2)，未布通 2 网，首要堵点：R1 周边走线拥堵（溢出 2 次），建议调整 R1 位置/旋转角度或适当放宽局部走线通道",
+        "board_bounds": [
+          0.0,
+          0.0,
+          900.0,
+          900.0
+        ]
+      },
+      "routed_tasks": 0,
+      "total_tasks": 2,
+      "completion_pct": 0.0,
+      "exact_drc": {
+        "clearance": 0,
+        "dangling": 0,
+        "unconnected_pins": 2,
+        "ses_warnings": 0,
+        "exact_drc_label": "0 / 0 / 0"
+      },
+      "honesty_disclosure": "全高度双层禁布墙物理彻底封死通道：系统诚实报告未布通（0/2），绝不越墙硬穿或虚报 100%。"
+    }
+  }
+}

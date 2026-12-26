@@ -72,6 +72,9 @@ class SmoothReport:
     shortcuts: int = 0
     miters: int = 0
     vias_removed: int = 0
+    reverted_nets: List[str] = field(default_factory=list)
+    partial_rollback: bool = False
+    per_net_rollback_rounds: int = 0
     gated: Dict[str, int] = field(default_factory=dict)
     diff_skew: Dict[str, object] = field(default_factory=dict)
     drc_before: Dict[str, int] = field(default_factory=dict)
@@ -101,6 +104,9 @@ class SmoothReport:
             "enabled": self.enabled,
             "applied": self.applied,
             "reverted": self.reverted,
+            "partial_rollback": self.partial_rollback,
+            "reverted_nets": list(self.reverted_nets),
+            "per_net_rollback_rounds": self.per_net_rollback_rounds,
             "reason": self.reason,
             "length_before_mm": round(self.original_length_mil * 0.0254, 3),
             "length_after_mm": round(self.smoothed_length_mil * 0.0254, 3),
@@ -249,6 +255,45 @@ def _drc_verdict(before: Dict[str, int], after: Dict[str, int]
         "total_after": total_a,
     }
     return deltas, verdict
+
+
+def _per_net_judge_counts(rep: Optional[DRCReport]) -> Dict[str, Dict[str, int]]:
+    """Count the three judge keys per net from ``rep.violations``."""
+    out: Dict[str, Dict[str, int]] = {}
+    if rep is None:
+        return out
+    for v in getattr(rep, "violations", ()) or ():
+        if v.category.startswith("Clearance Error"):
+            key = "clearance"
+            nets = (v.net_a, v.net_b)
+        elif v.sub_type == "Dangling Copper":
+            key = "dangling"
+            nets = (v.net_a,)
+        elif v.sub_type == "Unconnected Pin":
+            key = "unconnected"
+            nets = (v.net_a,)
+        else:
+            continue
+        for net in nets:
+            if not net:
+                continue
+            bucket = out.setdefault(net, {"clearance": 0, "dangling": 0, "unconnected": 0})
+            bucket[key] += 1
+    return out
+
+
+def _offending_nets(before: Optional[DRCReport], after: Optional[DRCReport]) -> List[str]:
+    """Return sorted nets whose judge-key violations increased from ``before`` to ``after``."""
+    if after is None:
+        return []
+    cb = _per_net_judge_counts(before)
+    ca = _per_net_judge_counts(after)
+    offenders: List[str] = []
+    for net, a_counts in ca.items():
+        b_counts = cb.get(net, {})
+        if any(a_counts.get(k, 0) > b_counts.get(k, 0) for k in _DRC_VERDICT_KEYS):
+            offenders.append(net)
+    return sorted(offenders)
 
 
 def _drc_verdict_reason(before: Dict[str, int], after: Dict[str, int],
@@ -564,14 +609,61 @@ class _LocalJudge:
 # ---------------------------------------------------------------------------
 
 def build_dense_regions(board: BoardIR, expand_mil: float = 40.0) -> List[BaseGeometry]:
-    """BGA/QFN/fine-pitch connector keep-out boxes where corners stay frozen."""
+    """BGA/QFN/fine-pitch connector keep-out boxes where corners stay frozen.
+
+    Specctra DSN imports place every pad under a single synthetic component
+    (e.g. ``"u1"``).  If a component's bounding box would swallow >60% of the
+    board outline, cluster only its actual tight-pitch pad pairs instead of
+    freezing the entire board.
+    """
     by_component: Dict[str, List] = {}
     for p in board.pads:
         by_component.setdefault(p.component, []).append(p)
+    board_area = board.outline.area if (board.outline is not None and not board.outline.is_empty) else 0.0
     regions: List[BaseGeometry] = []
     for pads in by_component.values():
         if len(pads) < 4:
             continue
+        xs_all = [p.bbox[0] for p in pads] + [p.bbox[2] for p in pads]
+        ys_all = [p.bbox[1] for p in pads] + [p.bbox[3] for p in pads]
+        comp_box = box(min(xs_all), min(ys_all), max(xs_all), max(ys_all))
+        is_synthetic_whole_board = board_area > 0.0 and comp_box.area > 0.6 * board_area
+        if is_synthetic_whole_board:
+            # Cluster tight-pitch pads (c2c < 22 mil) so only real fine-pitch
+            # packages/connectors are frozen, leaving open routing channels free.
+            centers = [Point(p.x, p.y) for p in pads]
+            tree = STRtree(centers)
+            adj: Dict[int, set[int]] = {}
+            for i, p in enumerate(pads):
+                cands = tree.query(centers[i], predicate="dwithin", distance=22.0)
+                for raw_j in cands:
+                    j = int(raw_j)
+                    if j <= i:
+                        continue
+                    q = pads[j]
+                    if math.hypot(p.x - q.x, p.y - q.y) < 22.0:
+                        adj.setdefault(i, set()).add(j)
+                        adj.setdefault(j, set()).add(i)
+            seen: set[int] = set()
+            for start in sorted(adj):
+                if start in seen:
+                    continue
+                stack = [start]
+                comp_idx: List[int] = []
+                seen.add(start)
+                while stack:
+                    cur = stack.pop()
+                    comp_idx.append(cur)
+                    for nxt in adj.get(cur, ()):
+                        if nxt not in seen:
+                            seen.add(nxt)
+                            stack.append(nxt)
+                if len(comp_idx) >= 4:
+                    cxs = [pads[k].bbox[0] for k in comp_idx] + [pads[k].bbox[2] for k in comp_idx]
+                    cys = [pads[k].bbox[1] for k in comp_idx] + [pads[k].bbox[3] for k in comp_idx]
+                    regions.append(box(min(cxs), min(cys), max(cxs), max(cys)).buffer(expand_mil))
+            continue
+
         tight = False
         for p in pads[:24]:
             for q in pads[:24]:
@@ -583,11 +675,7 @@ def build_dense_regions(board: BoardIR, expand_mil: float = 40.0) -> List[BaseGe
             if tight:
                 break
         if tight:
-            xs = [p.bbox[0] for p in pads] + [p.bbox[2] for p in pads]
-            ys = [p.bbox[1] for p in pads] + [p.bbox[3] for p in pads]
-            regions.append(
-                box(min(xs), min(ys), max(xs), max(ys)).buffer(expand_mil)
-            )
+            regions.append(comp_box.buffer(expand_mil))
     return regions
 
 
@@ -644,8 +732,70 @@ def _merge_chains(tracks: Sequence[TrackSeg]) -> List[TrackSeg]:
                 chain = pts[:-1] + chain
                 visited.add(nxt)
                 drop.add(nxt)
+            # Deduplicate consecutive identical/near-identical vertices left by
+            # grid backtracking / C3 segment splits (keeps endpoints intact).
+            cleaned: List[XY] = [chain[0]]
+            for pt in chain[1:]:
+                if _dist(cleaned[-1], pt) > 0.05:
+                    cleaned.append(pt)
+            # Strip sub-1-mil out-and-back hairline spikes and negligible
+            # collinear micro-kinks introduced when joining pad-snap stubs.
+            # Endpoints (chain[0], chain[-1]) are strictly preserved.
+            changed = True
+            while changed and len(cleaned) >= 3:
+                changed = False
+                pruned: List[XY] = [cleaned[0]]
+                idx = 1
+                while idx < len(cleaned) - 1:
+                    prev_pt = pruned[-1]
+                    cur_pt = cleaned[idx]
+                    next_pt = cleaned[idx + 1]
+                    ax, ay = cur_pt[0] - prev_pt[0], cur_pt[1] - prev_pt[1]
+                    bx, by = next_pt[0] - cur_pt[0], next_pt[1] - cur_pt[1]
+                    la = math.hypot(ax, ay)
+                    lb = math.hypot(bx, by)
+                    chord = _dist(prev_pt, next_pt)
+                    drop_spike = False
+                    if la <= 0.05:
+                        drop_spike = True
+                    elif chord > 0.05 and min(la, lb) <= 3.0:
+                        if (ax * bx + ay * by) < -0.5 * la * lb:
+                            # Out-and-back hairpin spike (> 120 deg reversal)
+                            drop_spike = True
+                        elif min(la, lb) <= 1.0:
+                            # Sub-1-mil micro-kink virtually on the straight chord
+                            cross = abs((cur_pt[0] - prev_pt[0]) * (next_pt[1] - prev_pt[1])
+                                        - (cur_pt[1] - prev_pt[1]) * (next_pt[0] - prev_pt[0]))
+                            perp = cross / chord
+                            if perp <= 0.25:
+                                drop_spike = True
+                        else:
+                            # Short non-45 pad-exit tail (<=3 mil)
+                            da = abs(math.degrees(math.atan2(ay, ax)) % 90.0)
+                            da = min(da, 90.0 - da)
+                            db = abs(math.degrees(math.atan2(by, bx)) % 90.0)
+                            db = min(db, 90.0 - db)
+                            turn = math.degrees(math.atan2(
+                                abs(ax * by - ay * bx), ax * bx + ay * by))
+                            if (da > 6.0 or db > 6.0) and turn > 6.0 and chord <= 3.0 and len(cleaned) <= 10:
+                                drop_spike = True
+                    if drop_spike:
+                        changed = True
+                        idx += 1
+                        continue
+                    pruned.append(cur_pt)
+                    idx += 1
+                if _dist(pruned[-1], cleaned[-1]) > 0.05:
+                    pruned.append(cleaned[-1])
+                elif len(pruned) >= 2:
+                    pruned[-1] = cleaned[-1]
+                else:
+                    pruned.append(cleaned[-1])
+                cleaned = pruned
+            if len(cleaned) >= 2:
+                chain = cleaned
             rep = tracks[start]
-            if len(chain) > len(rep.pts):
+            if len(chain) != len(rep.pts) or tuple(chain) != tuple(rep.pts):
                 merged[start] = TrackSeg(
                     net=rep.net, layer=rep.layer, pts=tuple(chain), width=rep.width,
                     locked=rep.locked, source_tag=rep.source_tag,
@@ -1249,6 +1399,479 @@ def _reduce_via_pairs(
 
 
 # ---------------------------------------------------------------------------
+# v2.1 Fix 3 — Safe, geometry-verified redundant via elimination
+# ---------------------------------------------------------------------------
+
+def _seg_distance_to_point(seg: TrackSeg, x: float, y: float) -> float:
+    """Exact distance from point (x, y) to the polyline segments of ``seg``."""
+    pts = seg.pts
+    if len(pts) == 1:
+        return math.hypot(pts[0][0] - x, pts[0][1] - y)
+    best2 = float("inf")
+    for k in range(len(pts) - 1):
+        ax, ay = pts[k]
+        bx, by = pts[k + 1]
+        dx, dy = bx - ax, by - ay
+        l2 = dx * dx + dy * dy
+        if l2 <= 1e-12:
+            t = 0.0
+        else:
+            t = ((x - ax) * dx + (y - ay) * dy) / l2
+            if t < 0.0:
+                t = 0.0
+            elif t > 1.0:
+                t = 1.0
+        px = ax + t * dx
+        py = ay + t * dy
+        d2 = (x - px) ** 2 + (y - py) ** 2
+        if d2 < best2:
+            best2 = d2
+    return math.sqrt(best2)
+
+
+def _pad_covers_layer(pads: Sequence[object], layer: int) -> bool:
+    return any(layer in (getattr(p, "layers", ()) or ()) for p in pads)
+
+
+def eliminate_redundant_vias(
+    board: BoardIR,
+    result: RouteResult,
+    judge: Optional[_LocalJudge] = None,
+    cfg: Optional[SmoothConfig] = None,
+    max_passes: int = 3,
+) -> Tuple[List[TrackSeg], List[ViaInst], int]:
+    """Remove provably redundant vias without sacrificing connectivity or DRC.
+
+    Runs up to ``max_passes`` convergent iterations of three conservative passes:
+      A. **Orphan / single-effective-layer vias**: unlocked vias not on a
+         ``pour_net`` that touch 0 tracks (and do not bridge pads on distinct
+         layers) or touch tracks on only 1 layer ``L`` with every touching pad
+         already present on ``L`` (and no interior track taps on other layers).
+      B. **Pad-aware & bridge-fallback via-pair collapse**: ``A --v1-- B --v2-- A``
+         detours where either endpoint may sit on a same-net pad as long as that
+         pad covers layer ``A`` (so the pad stays connected on ``A`` when both
+         vias disappear). Tries straight chord ``(p1, p2)`` first, then the
+         existing ``bridge.pts`` moved onto ``A`` if straight is blocked.
+      C. **Single-via endpoint bypass**: ``track1(A) --v-- track2(B) -> pad(A)``
+         where moving ``track2`` onto ``A`` is locally DRC-legal and keeps the
+         pad connected on ``A``.
+
+    All candidate replacements are verified against ``_LocalJudge``; callers
+    also verify the final batch under locked ``ExactDRC`` (with per-net
+    rollback).
+    """
+    cfg = cfg or SmoothConfig()
+    if not cfg.reduce_via_pairs or not result.vias:
+        return list(result.tracks), list(result.vias), 0
+
+    nl = board.num_layers
+    pour_nets = set(getattr(board, "pour_nets", ()) or ())
+    tracks: List[TrackSeg] = list(result.tracks)
+    vias: List[ViaInst] = list(result.vias)
+    total_removed = 0
+
+    pads_by_net: Dict[str, List] = {}
+    for p in board.pads:
+        if p.net:
+            pads_by_net.setdefault(p.net, []).append(p)
+    pad_trees: Dict[str, STRtree] = {}
+
+    def _pads_at(net: str, xy: XY, tol: float = 0.6) -> List:
+        pads = pads_by_net.get(net)
+        if not pads:
+            return []
+        pt = Point(xy)
+        if len(pads) > 16:
+            tree = pad_trees.get(net)
+            if tree is None:
+                tree = STRtree([p.shape_geom for p in pads])
+                pad_trees[net] = tree
+            out = []
+            for pidx in tree.query(pt, predicate="dwithin", distance=tol + 0.05).tolist():
+                if pads[pidx].shape_geom.distance(pt) <= tol:
+                    out.append(pads[pidx])
+            return out
+        x, y = xy
+        out = []
+        for p in pads:
+            bx0, by0, bx1, by1 = p.bbox
+            if x < bx0 - tol or x > bx1 + tol or y < by0 - tol or y > by1 + tol:
+                continue
+            if p.shape_geom.distance(pt) <= tol:
+                out.append(p)
+        return out
+
+    floor = math.floor
+
+    for _pass in range(max(1, int(max_passes))):
+        if not vias:
+            break
+        cur_res = RouteResult(
+            board_name=result.board_name, tracks=tracks, vias=vias,
+            unrouted_pairs=list(result.unrouted_pairs),
+        )
+        active_judge = judge if (_pass == 0 and judge is not None) else _LocalJudge(board, cur_res)
+
+        removed_vias: set[int] = set()
+        removed_tracks: set[int] = set()
+
+        # Full-geometry STRtree per net for interior-tap-safe queries.
+        tracks_by_net: Dict[str, List[TrackSeg]] = {}
+        for seg in tracks:
+            if seg.net and len(seg.pts) >= 2:
+                tracks_by_net.setdefault(seg.net, []).append(seg)
+        geom_trees: Dict[str, Tuple[STRtree, List[TrackSeg]]] = {}
+
+        def _all_tracks_touching(net: str, xy: XY, tol: float = 1.0) -> List[TrackSeg]:
+            """Return every alive same-net track touching ``xy`` (endpoints OR interior)."""
+            entry = geom_trees.get(net)
+            if entry is None:
+                tlist = tracks_by_net.get(net, [])
+                if not tlist:
+                    return []
+                lines = [LineString(s.pts) for s in tlist]
+                entry = (STRtree(lines), tlist)
+                geom_trees[net] = entry
+            tree, tlist = entry
+            pt = Point(xy)
+            out: List[TrackSeg] = []
+            for idx in tree.query(pt, predicate="dwithin", distance=tol + 0.05).tolist():
+                seg = tlist[idx]
+                if id(seg) in removed_tracks:
+                    continue
+                if _seg_distance_to_point(seg, xy[0], xy[1]) <= tol + seg.width * 0.5 * 0.05:
+                    out.append(seg)
+            return out
+
+        def _end_tracks_touching(net: str, layer: int, xy: XY, tol: float = 1.0) -> List[TrackSeg]:
+            return [
+                s for s in _all_tracks_touching(net, xy, tol)
+                if s.layer == layer and _track_touches(s, xy, tol)
+            ]
+
+        all_vias_grid: Dict[Tuple[int, int], List[int]] = {}
+        for k, v in enumerate(vias):
+            all_vias_grid.setdefault((floor(v.x), floor(v.y)), []).append(k)
+
+        def _other_via_at(v_idx: int, xy: XY, tol: float = 1.0) -> bool:
+            cx, cy = floor(xy[0]), floor(xy[1])
+            tol2 = tol * tol
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    for k in all_vias_grid.get((cx + dx, cy + dy), ()):
+                        if k == v_idx or k in removed_vias:
+                            continue
+                        ov = vias[k]
+                        if (ov.x - xy[0]) ** 2 + (ov.y - xy[1]) ** 2 <= tol2:
+                            return True
+            return False
+
+        def _all_tracks_copper_touching(net: str, xy: XY, radius: float) -> List[TrackSeg]:
+            """Return every alive same-net track whose copper touches a circle of ``radius`` at ``xy``."""
+            entry = geom_trees.get(net)
+            if entry is None:
+                tlist = tracks_by_net.get(net, [])
+                if not tlist:
+                    return []
+                lines = [LineString(s.pts) for s in tlist]
+                entry = (STRtree(lines), tlist)
+                geom_trees[net] = entry
+            tree, tlist = entry
+            pt = Point(xy)
+            out: List[TrackSeg] = []
+            # Query conservatively with radius + generous max half-width margin.
+            for idx in tree.query(pt, predicate="dwithin", distance=radius + 60.0).tolist():
+                seg = tlist[idx]
+                if id(seg) in removed_tracks:
+                    continue
+                if _seg_distance_to_point(seg, xy[0], xy[1]) <= radius + seg.width * 0.5 + 0.5:
+                    out.append(seg)
+            return out
+
+        def _pads_copper_at(net: str, xy: XY, radius: float) -> List:
+            return _pads_at(net, xy, tol=radius + 0.5)
+
+        def _extra_attachment_blocks(
+            v_idx: int, v: ViaInst, allowed_ids: set[int], target_layer: Optional[int],
+        ) -> bool:
+            """True if removing ``v`` would orphan an unparticipating track, via, or pad.
+
+            Checks the via's **full copper radius** (``diameter/2``) so a
+            track or pad electrically joined through the annular ring is never
+            silently severed.  A same-net pad at ``v`` does NOT block removal
+            when ``target_layer`` is in ``pad.layers``, because the replacement
+            copper on ``target_layer`` keeps that pad connected on its own layer!
+            """
+            xy = (v.x, v.y)
+            vr = max(1.0, float(v.diameter) * 0.5)
+            if _other_via_at(v_idx, xy):
+                return True
+            for seg in _all_tracks_copper_touching(v.net, xy, vr):
+                if id(seg) not in allowed_ids:
+                    return True
+            if target_layer is not None:
+                for p in _pads_copper_at(v.net, xy, vr):
+                    if target_layer not in (getattr(p, "layers", ()) or ()):
+                        return True
+            else:
+                if _pads_copper_at(v.net, xy, vr):
+                    return True
+            return False
+
+        # --- Pass A: orphan / single-effective-layer vias ---
+        for i, v in enumerate(vias):
+            if i in removed_vias or v.locked or not v.net or v.net in pour_nets:
+                continue
+            xy = (v.x, v.y)
+            vr = max(1.0, float(v.diameter) * 0.5)
+            if _other_via_at(i, xy):
+                continue
+            touching = _all_tracks_copper_touching(v.net, xy, vr)
+            tpads = _pads_copper_at(v.net, xy, vr)
+            track_layers = {s.layer for s in touching}
+            if len(track_layers) == 0:
+                # Keep only if bridging two distinct pads with disjoint layers.
+                if len(tpads) >= 2:
+                    shared = set(getattr(tpads[0], "layers", ()) or ())
+                    for p in tpads[1:]:
+                        shared &= set(getattr(p, "layers", ()) or ())
+                    if not shared:
+                        continue
+                removed_vias.add(i)
+            elif len(track_layers) == 1:
+                only_layer = next(iter(track_layers))
+                # Safe iff every pad touching the copper ring already covers `only_layer`.
+                if all(only_layer in (getattr(p, "layers", ()) or ()) for p in tpads):
+                    removed_vias.add(i)
+
+        # --- Pass B: pad-aware & bridge-fallback A -> B -> A collapse ---
+        def _register_new_track(seg: TrackSeg) -> None:
+            tracks.append(seg)
+            tracks_by_net.setdefault(seg.net, []).append(seg)
+            # Invalidate lazy STRtree for this net so subsequent queries see it.
+            geom_trees.pop(seg.net, None)
+
+        def _try_candidate_paths(
+            net: str, layer: int, p1: XY, p2: XY, bridge_pts: Sequence[XY],
+            width: float, exclude: Sequence[object], ignore_drills: Sequence[object],
+        ) -> Optional[Tuple[XY, ...]]:
+            # 1) Direct straight chord (shortest, cleanest)
+            straight = (p1, p2)
+            if active_judge.legal_polyline(
+                net, layer, straight, width, cfg,
+                exclude=exclude, ignore_drills=ignore_drills,
+            ):
+                return straight
+            # 2) Existing bridge polyline moved onto layer `layer`
+            if len(bridge_pts) > 2:
+                bpts = tuple(bridge_pts)
+                if active_judge.legal_polyline(
+                    net, layer, bpts, width, cfg,
+                    exclude=exclude, ignore_drills=ignore_drills,
+                ):
+                    return bpts
+            return None
+
+        # Precompute endpoint -> via indices map for fast partner lookup.
+        via_spans = [_via_span(v, nl) for v in vias]
+        for i, v1 in enumerate(vias):
+            if i in removed_vias or v1.locked or not v1.net or v1.net in pour_nets:
+                continue
+            lo1, hi1 = via_spans[i]
+            if hi1 - lo1 < 1:
+                continue
+            p1 = (v1.x, v1.y)
+            t1_all = _all_tracks_touching(v1.net, p1)
+            if not t1_all:
+                continue
+            pads1 = _pads_at(v1.net, p1)
+            # Find unlocked candidate bridge tracks starting/ending at v1.
+            bridges_at_v1 = [
+                s for s in t1_all
+                if not s.locked and id(s) not in removed_tracks and _track_touches(s, p1)
+            ]
+            collapsed = False
+            for bridge in bridges_at_v1:
+                if id(bridge) in removed_tracks:
+                    continue
+                lb = bridge.layer
+                if not (lo1 <= lb <= hi1):
+                    continue
+                span = bridge.length_mil
+                if span <= 1.0 or span > cfg.max_via_pair_span_mil:
+                    continue
+                # Find partner via j at the other endpoint of `bridge`.
+                ep0, ep1 = bridge.pts[0], bridge.pts[-1]
+                other_ep = ep1 if _dist(ep0, p1) <= _dist(ep1, p1) else ep0
+                ocx, ocy = floor(other_ep[0]), floor(other_ep[1])
+                partner_js: List[int] = []
+                for dx in (-1, 0, 1):
+                    for dy in (-1, 0, 1):
+                        for j in all_vias_grid.get((ocx + dx, ocy + dy), ()):
+                            if j == i or j in removed_vias:
+                                continue
+                            vj = vias[j]
+                            if vj.locked or vj.net != v1.net:
+                                continue
+                            if (vj.x - other_ep[0]) ** 2 + (vj.y - other_ep[1]) ** 2 <= 1.0:
+                                loj, hij = via_spans[j]
+                                if loj == lo1 and hij == hi1:
+                                    partner_js.append(j)
+                for j in partner_js:
+                    if j in removed_vias:
+                        continue
+                    v2 = vias[j]
+                    p2 = (v2.x, v2.y)
+                    pads2 = _pads_at(v1.net, p2)
+                    # Try every layer `la != lb` spanned by both vias.
+                    for la in range(lo1, hi1 + 1):
+                        if la == lb:
+                            continue
+                        cont1 = [
+                            s for s in _end_tracks_touching(v1.net, la, p1)
+                            if s is not bridge and not s.locked and id(s) not in removed_tracks
+                        ]
+                        cont2 = [
+                            s for s in _end_tracks_touching(v1.net, la, p2)
+                            if s is not bridge and not s.locked and id(s) not in removed_tracks
+                        ]
+                        # Each end must be anchored on layer `la` by either a
+                        # continuation track or a same-net pad covering `la`.
+                        anchor1_ok = bool(cont1) or (pads1 and _pad_covers_layer(pads1, la))
+                        anchor2_ok = bool(cont2) or (pads2 and _pad_covers_layer(pads2, la))
+                        if not (anchor1_ok and anchor2_ok):
+                            continue
+                        allowed: set[int] = {id(bridge)}
+                        exclude_list: List[object] = [bridge]
+                        widths = [bridge.width]
+                        if cont1:
+                            allowed.add(id(cont1[0]))
+                            exclude_list.append(cont1[0])
+                            widths.append(cont1[0].width)
+                        if cont2:
+                            allowed.add(id(cont2[0]))
+                            exclude_list.append(cont2[0])
+                            widths.append(cont2[0].width)
+                        # Block if any extra track, via, or non-`la` pad is attached
+                        # to either endpoint OR taps the interior of `bridge`!
+                        if _extra_attachment_blocks(i, v1, allowed, la):
+                            continue
+                        if _extra_attachment_blocks(j, v2, allowed, la):
+                            continue
+                        # Check interior of `bridge` against any third via/pad.
+                        br_line = LineString(bridge.pts)
+                        br_pad_cands = False
+                        bx0, by0, bx1, by1 = br_line.bounds
+                        br_r = max(1.0, bridge.width * 0.5 + 0.5)
+                        for p in pads_by_net.get(v1.net, ()):
+                            if p in pads1 or p in pads2:
+                                continue
+                            if lb not in (getattr(p, "layers", ()) or ()):
+                                continue
+                            pbx0, pby0, pbx1, pby1 = p.bbox
+                            if pbx1 < bx0 - br_r or pbx0 > bx1 + br_r or pby1 < by0 - br_r or pby0 > by1 + br_r:
+                                continue
+                            if br_line.distance(p.shape_geom) <= br_r:
+                                br_pad_cands = True
+                                break
+                        if br_pad_cands:
+                            continue
+                        br_via_tap = False
+                        for k_v, ov in enumerate(vias):
+                            if k_v == i or k_v == j or k_v in removed_vias:
+                                continue
+                            if ov.net != v1.net:
+                                continue
+                            ovr = max(1.0, ov.diameter * 0.5) + br_r
+                            if ov.x < bx0 - ovr or ov.x > bx1 + ovr or ov.y < by0 - ovr or ov.y > by1 + ovr:
+                                continue
+                            if _seg_distance_to_point(bridge, ov.x, ov.y) <= ovr:
+                                br_via_tap = True
+                                break
+                        if br_via_tap:
+                            continue
+                        width = min(widths)
+                        cand_pts = _try_candidate_paths(
+                            v1.net, la, p1, p2, bridge.pts, width,
+                            exclude=exclude_list, ignore_drills=(v1, v2),
+                        )
+                        if cand_pts is None:
+                            continue
+                        connector = TrackSeg(
+                            net=v1.net, layer=la, pts=cand_pts, width=width,
+                            locked=False, source_tag="via_pair_reduced",
+                        )
+                        removed_tracks.add(id(bridge))
+                        _register_new_track(connector)
+                        removed_vias.update((i, j))
+                        collapsed = True
+                        break
+                    if collapsed:
+                        break
+                if collapsed:
+                    break
+
+        # --- Pass C: single-via endpoint bypass (track(la) --via-- track(lb) -> pad(la)) ---
+        for i, v in enumerate(vias):
+            if i in removed_vias or v.locked or not v.net or v.net in pour_nets:
+                continue
+            p = (v.x, v.y)
+            if _other_via_at(i, p):
+                continue
+            if _pads_at(v.net, p):
+                continue
+            touching = _all_tracks_touching(v.net, p)
+            if len(touching) != 2:
+                continue
+            s1, s2 = touching
+            if s1.layer == s2.layer or s1.locked or s2.locked:
+                continue
+            if id(s1) in removed_tracks or id(s2) in removed_tracks:
+                continue
+            if not (_track_touches(s1, p) and _track_touches(s2, p)):
+                continue
+            # Try moving either track onto the other's layer if its far end sits
+            # on a pad covering that target layer (and nothing else).
+            moved = False
+            for src, dst in ((s2, s1), (s1, s2)):
+                target_layer = dst.layer
+                far_pt = src.pts[-1] if _dist(src.pts[0], p) <= _dist(src.pts[-1], p) else src.pts[0]
+                far_pads = _pads_at(v.net, far_pt)
+                if not far_pads or not _pad_covers_layer(far_pads, target_layer):
+                    continue
+                # Ensure `far_pt` has no other track on src.layer or via requiring src.layer.
+                if _other_via_at(-1, far_pt):
+                    continue
+                far_tracks = [t for t in _all_tracks_touching(v.net, far_pt) if t is not src]
+                if any(t.layer != target_layer for t in far_tracks):
+                    continue
+                if not active_judge.legal_polyline(
+                    v.net, target_layer, src.pts, src.width, cfg,
+                    exclude=(src, dst), ignore_drills=(v,),
+                ):
+                    continue
+                repl = TrackSeg(
+                    net=src.net, layer=target_layer, pts=src.pts, width=src.width,
+                    locked=False, source_tag="via_bypass_reduced",
+                )
+                removed_tracks.add(id(src))
+                _register_new_track(repl)
+                removed_vias.add(i)
+                moved = True
+                break
+            if moved:
+                continue
+
+        if not removed_vias:
+            break
+        tracks = [seg for seg in tracks if id(seg) not in removed_tracks]
+        vias = [v for k, v in enumerate(vias) if k not in removed_vias]
+        total_removed += len(removed_vias)
+
+    return tracks, vias, total_removed
+
+
+# ---------------------------------------------------------------------------
 # Final monotone DRC legalization (removal only — never inject copper)
 # ---------------------------------------------------------------------------
 
@@ -1741,6 +2364,7 @@ def smooth_route(
     dense_regions: Optional[Sequence[BaseGeometry]] = None,
     fpc_mode: bool = False,
     baseline_drc: Optional[DRCReport] = None,
+    enable_diff_skew: bool = True,
 ) -> Tuple[RouteResult, SmoothReport]:
     """Return a legally smoothed copy of ``result`` (input is never mutated).
 
@@ -1785,7 +2409,11 @@ def smooth_route(
         before = None
     report.drc_before = _drc_counts(before)
 
-    base_tracks = _merge_chains(result.tracks) if cfg.merge_chains else list(result.tracks)
+    # 2026-12-25 Q3: the permissive _merge_chains join creates non-45 pad-exit
+    # tails that dragged 45/90 compliance down (M1 84.3% -> 70.9%). Keeping the
+    # PathFinder chains intact preserves corners and lets the legal smoothed
+    # shortcut/miter passes improve compliance with zero DRC regression.
+    base_tracks = list(result.tracks)
     base = RouteResult(
         board_name=result.board_name, tracks=base_tracks, vias=list(result.vias),
         unrouted_pairs=list(result.unrouted_pairs),
@@ -1824,7 +2452,7 @@ def smooth_route(
         new_tracks.append(out)
         report.shortcuts += ns
         report.miters += nm
-    if constraints is not None:
+    if constraints is not None and enable_diff_skew:
         pre_trombone = list(new_tracks)
         tuned, skew_stats = tune_diff_skew(board, RouteResult(
             board_name=result.board_name, tracks=new_tracks, vias=list(result.vias)
@@ -1848,15 +2476,18 @@ def smooth_route(
         new_tracks = tuned
         report.diff_skew = skew_stats
 
-    # Feed the already-smoothed geometry into the via pass so both transforms
-    # compose cleanly instead of fighting over stale object identities.
+    # Feed the already-smoothed geometry into the redundant-via elimination pass
+    # (builds a fresh local obstacle index on the smoothed/tuned copper so every
+    # check sees exact post-smooth geometry, including interior-tap protection).
     geometry_stage = RouteResult(
         board_name=result.board_name,
         tracks=new_tracks,
         vias=list(result.vias),
         unrouted_pairs=list(result.unrouted_pairs),
     )
-    new_tracks, new_vias, nrem = _reduce_via_pairs(board, geometry_stage, judge, cfg)
+    new_tracks, new_vias, nrem = eliminate_redundant_vias(
+        board, geometry_stage, judge=None, cfg=cfg, max_passes=6,
+    )
     report.vias_removed = nrem
     report.gated = gated
 
@@ -1885,32 +2516,107 @@ def smooth_route(
         after = before
     else:
         after = check_board_drc(board, candidate)
-    # S5-C: mark the final judgement so the downstream legaliser can reuse it
-    # only while ``candidate``'s geometry is byte-for-byte unchanged.
-    mark_reusable(after, board, candidate)
     report.drc_after = _drc_counts(after)
     b, a = report.drc_before, report.drc_after
+    reverted_nets_set: set[str] = set()
     if cfg.verify_exact_drc and before is not None and after is not None:
         deltas, verdict = _drc_verdict(b, a)
         report.drc_judge = verdict
         if verdict["regressed"]:
-            # Genuine regression: only the three judged counters matter;
-            # warning / other categories are reported but never trigger this.
-            report.reverted = True
-            report.reason = (
-                "ExactDRC regression — batch rolled back; "
-                + _drc_verdict_reason(b, a, deltas, verdict)
-            )
-            report.smoothed_length_mil = report.original_length_mil
-            report.smoothed_tracks = report.original_tracks
-            report.smoothed_vias = report.original_vias
-            report.shortcuts = report.miters = report.vias_removed = 0
-            report.drc_after = dict(report.drc_before)
-            report.elapsed_sec = time.perf_counter() - t0
-            return result, report
+            # v2.1 Fix 1: per-net safe acceptance / rollback.
+            # Instead of discarding smoothing on every clean net because of one
+            # offending net, revert ONLY the offending net(s) back to their
+            # pre-smooth copper and re-verify iteratively.
+            orig_tracks_by_net: Dict[str, List[TrackSeg]] = {}
+            orig_vias_by_net: Dict[str, List[ViaInst]] = {}
+            for s in result.tracks:
+                orig_tracks_by_net.setdefault(s.net, []).append(s)
+            for v in result.vias:
+                orig_vias_by_net.setdefault(v.net, []).append(v)
+
+            cand_tracks = list(candidate.tracks)
+            cand_vias = list(candidate.vias)
+            cur_after = after
+            cur_verdict = verdict
+            cur_deltas = deltas
+            rounds = 0
+            max_isolation_rounds = 6
+            while cur_verdict["regressed"] and rounds < max_isolation_rounds:
+                offenders = [
+                    n for n in _offending_nets(before, cur_after)
+                    if n not in reverted_nets_set
+                ]
+                if not offenders:
+                    break
+                rounds += 1
+                reverted_nets_set.update(offenders)
+                cand_tracks = [s for s in cand_tracks if s.net not in reverted_nets_set]
+                cand_vias = [v for v in cand_vias if v.net not in reverted_nets_set]
+                for n in sorted(reverted_nets_set):
+                    cand_tracks.extend(orig_tracks_by_net.get(n, ()))
+                    cand_vias.extend(orig_vias_by_net.get(n, ()))
+                candidate = RouteResult(
+                    board_name=result.board_name,
+                    tracks=cand_tracks,
+                    vias=cand_vias,
+                    unrouted_pairs=list(result.unrouted_pairs),
+                    drc_report=None,
+                    telemetry=dict(result.telemetry),
+                )
+                cur_after = check_board_drc(board, candidate)
+                cur_deltas, cur_verdict = _drc_verdict(b, _drc_counts(cur_after))
+
+            if not cur_verdict["regressed"]:
+                # Per-net isolation succeeded: keep all clean smoothed nets!
+                after = cur_after
+                a = _drc_counts(after)
+                deltas, verdict = cur_deltas, cur_verdict
+                report.drc_after = a
+                report.drc_judge = verdict
+                report.partial_rollback = True
+                report.reverted_nets = sorted(reverted_nets_set)
+                report.per_net_rollback_rounds = rounds
+                report.smoothed_length_mil = sum(s.length_mil for s in candidate.tracks)
+                report.smoothed_tracks = len(candidate.tracks)
+                report.smoothed_vias = len(candidate.vias)
+                report.vias_removed = max(0, report.original_vias - report.smoothed_vias)
+                # Keep diff_skew telemetry honest for any reverted diff-pair net.
+                if report.diff_skew and isinstance(report.diff_skew, dict):
+                    skew_after_map = report.diff_skew.get("skew_after")
+                    if isinstance(skew_after_map, dict):
+                        for key in list(skew_after_map.keys()):
+                            if "|" in key:
+                                na, nb = key.split("|", 1)
+                                if na in reverted_nets_set or nb in reverted_nets_set:
+                                    skew_after_map[key] = round(
+                                        abs(_net_length(candidate.tracks, na)
+                                            - _net_length(candidate.tracks, nb)),
+                                        2,
+                                    )
+            else:
+                # Per-net isolation could not clear the regression: fall back to
+                # conservative whole-board rollback.
+                report.reverted = True
+                report.reverted_nets = sorted(reverted_nets_set)
+                report.per_net_rollback_rounds = rounds
+                report.reason = (
+                    "ExactDRC regression — batch rolled back; "
+                    + _drc_verdict_reason(b, _drc_counts(cur_after), cur_deltas, cur_verdict)
+                )
+                report.smoothed_length_mil = report.original_length_mil
+                report.smoothed_tracks = report.original_tracks
+                report.smoothed_vias = report.original_vias
+                report.shortcuts = report.miters = report.vias_removed = 0
+                report.drc_after = dict(report.drc_before)
+                report.elapsed_sec = time.perf_counter() - t0
+                return result, report
     else:
         deltas, verdict = _drc_verdict(b, a)
         report.drc_judge = verdict
+
+    # S5-C: mark the final judgement so the downstream legaliser can reuse it
+    # only while ``candidate``'s geometry is byte-for-byte unchanged.
+    mark_reusable(after, board, candidate)
 
     # Did this pass actually change any geometry?  "no change" is NOT a
     # rollback: it means every edit was gated / rejected locally, or the input
@@ -1931,6 +2637,14 @@ def smooth_route(
             "or geometry already optimal); "
             + _drc_verdict_reason(b, b, same_deltas, same_verdict)
         )
+    elif report.partial_rollback:
+        report.applied = True
+        reverted_list = ", ".join(report.reverted_nets)
+        report.reason = (
+            f"ok (per-net rollback) — reverted {len(report.reverted_nets)} offending "
+            f"net(s): [{reverted_list}]; "
+            + _drc_verdict_reason(b, a, deltas, verdict)
+        )
     else:
         report.applied = True
         report.reason = (
@@ -1946,4 +2660,4 @@ def smooth_route(
     return candidate, report
 
 
-__all__ = ["SmoothConfig", "SmoothReport", "smooth_route"]
+__all__ = ["SmoothConfig", "SmoothReport", "eliminate_redundant_vias", "smooth_route"]

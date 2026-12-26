@@ -207,6 +207,98 @@
     box-shadow: 0 4px 14px rgba(0, 0, 0, .18);
   }
 
+  /* ---- v2.1 fast probe / adaptive stats cards ---- */
+  .v21-card {
+    flex: none; margin: 4px 12px 6px; padding: 8px 9px; border-radius: 6px;
+    background: var(--surface); border: 1px solid var(--stroke-2); font-size: 11.5px; line-height: 1.45;
+  }
+  .v21-card.hidden { display: none; }
+  .v21-head { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
+  .v21-head b { flex: 1; font-size: 12px; }
+  .v21-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 3px 8px; color: var(--text-2); }
+  .v21-grid b { color: var(--text); font-variant-numeric: tabular-nums; }
+  .v21-bn-list { display: flex; flex-direction: column; gap: 5px; margin-top: 6px; max-height: 170px; overflow: auto; }
+  .v21-bn { padding: 5px 7px; border-radius: 4px; background: color-mix(in srgb, var(--bad) 8%, var(--bg)); border-left: 2px solid var(--bad); }
+  .v21-bn-head { display: flex; align-items: flex-start; gap: 6px; }
+  .v21-bn-head .coord { flex: 1; min-width: 0; }
+  .v21-loc-btn {
+    flex: none; height: 20px; padding: 0 6px; font-size: 10.5px; line-height: 18px;
+    border-radius: 3px; border: 1px solid var(--accent); color: var(--accent);
+    background: var(--accent-soft); cursor: pointer;
+  }
+  .v21-loc-btn:hover:not(:disabled) { background: var(--accent); color: var(--on-accent); }
+  .v21-bn .coord { color: var(--text-2); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+  .v21-bn .adv { color: var(--text); margin-top: 2px; }
+
+  /* ---- v2.1 copilot polish: 4 scenario cards, SVG heatmap, delta, scorecard ---- */
+  .scene-grid {
+    flex: none; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+    padding: 8px 12px 4px;
+  }
+  .scene-card {
+    height: auto; min-height: 46px; padding: 6px 8px; border-radius: 6px;
+    border: 1px solid var(--stroke-2); background: var(--surface); color: var(--text);
+    display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px;
+    text-align: left; white-space: normal; cursor: pointer;
+  }
+  .scene-card:hover:not(:disabled) { border-color: var(--accent); background: var(--surface-hover); }
+  .scene-card.active {
+    border-color: var(--accent); background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
+  }
+  .scene-card .st { font-size: 11.5px; font-weight: 600; line-height: 1.25; color: var(--text); }
+  .scene-card .sd { font-size: 10px; line-height: 1.25; color: var(--text-2); }
+  .scene-card.active .st { color: var(--accent); }
+  details.adv-rules { flex: none; margin: 0 12px 4px; }
+  details.adv-rules summary {
+    list-style: none; display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 6px;
+    border-radius: 4px; color: var(--text-2); font-size: 11.5px; cursor: pointer;
+    -webkit-user-select: none; user-select: none;
+  }
+  details.adv-rules summary::-webkit-details-marker { display: none; }
+  details.adv-rules summary:hover { background: var(--hover); }
+  details.adv-rules summary .summary-text {
+    flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    color: var(--text-3); text-align: right; font-size: 11px;
+  }
+  .adv-body {
+    display: flex; flex-direction: column; gap: 6px; padding: 7px 10px;
+    margin-top: 2px; border: 1px solid var(--stroke); border-radius: 5px;
+    background: var(--surface); font-size: 11.5px; color: var(--text-2);
+  }
+  .adv-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .adv-row select { height: 25px; font-size: 11.5px; }
+  .adv-body label.chk { display: flex; align-items: center; gap: 5px; color: var(--text); cursor: pointer; }
+  .probe-map-wrap {
+    margin: 4px 0 6px; border: 1px solid var(--stroke); border-radius: 4px;
+    background: var(--console-bg); overflow: hidden;
+  }
+  .probe-map { display: block; width: 100%; height: 112px; }
+  .probe-map .bn-zone { cursor: pointer; }
+  .probe-map .bn-zone:hover { opacity: 0.92; }
+  .delta-bar {
+    flex: none; margin: 0 0 5px; padding: 4px 8px; border-radius: 4px;
+    background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+    font-size: 11px; color: var(--text); line-height: 1.35; font-variant-numeric: tabular-nums;
+  }
+  details.scorecard { margin: 2px 0 6px; }
+  details.scorecard summary {
+    list-style: none; display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 4px;
+    border-radius: 4px; color: var(--text-2); font-size: 11px; cursor: pointer;
+  }
+  details.scorecard summary::-webkit-details-marker { display: none; }
+  details.scorecard summary:hover { background: var(--hover); color: var(--text); }
+  .sc-body {
+    margin-top: 3px; padding: 6px 8px; border: 1px solid var(--stroke); border-radius: 4px;
+    background: var(--console-bg); font-size: 11px; line-height: 1.45; color: var(--text-2);
+    max-height: 150px; overflow: auto;
+  }
+  .sc-body b { color: var(--text); }
+  .sc-sec { margin-bottom: 5px; }
+  .sc-sec:last-child { margin-bottom: 0; }
+  .foot-tools { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+  .foot-tools button { flex: 1; height: 26px; font-size: 11.5px; }
+
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 <script>
@@ -245,25 +337,86 @@
     <span class="conn" style="flex:1"><i class="dot" id="lcedaDot"></i><span id="projectLabel" style="flex:1" title="">嘉立创 EDA 未连接</span></span>
   </div>
 
-  <div class="actions">
-    <select id="presetSel" title="布线档位。精布优先是默认档；快速试布只用 1 轮，适合先看效果，或只有 CPU 的机器">
-      <option value="quality:12" selected>精布优先</option>
-      <option value="speed:12">速度优先</option>
-      <option value="speed:1">快速试布</option>
-    </select>
+  <div class="scene-grid" id="sceneGrid" role="group" aria-label="高速布线助手场景">
+    <button type="button" class="scene-card" data-scene="probe" title="10 秒快探布局，找出拥堵堵点并在画布定位">
+      <span class="st">🔍 10秒快探布局</span>
+      <span class="sd">验布局找堵点</span>
+    </button>
+    <button type="button" class="scene-card active" data-scene="humanlike" title="总线平行熨烫 + IPC-2152 自适应线宽 + 差分等长 + 0/0/0">
+      <span class="st">⚡ 一键精布 (像人布)</span>
+      <span class="sd">总线熨烫 · 自适应</span>
+    </button>
+    <button type="button" class="scene-card" data-scene="patch" title="保留已有人工走线和引导过孔，只补未连线">
+      <span class="st">🧩 局部补线 (锁人工)</span>
+      <span class="sd">只补未连飞线</span>
+    </button>
+    <button type="button" class="scene-card" data-scene="speed" title="快速验证布局迭代，缩短寻路轮次">
+      <span class="st">🚀 极速初版试探</span>
+      <span class="sd">快速迭代验证</span>
+    </button>
+  </div>
+
+  <div class="actions" style="padding-top:4px;padding-bottom:4px">
     <button id="startBtn" class="accent" disabled title="从嘉立创 EDA 拉取当前板图并开始布线"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 1.5v9l8-4.5z" fill="currentColor"/></svg>开始布线</button>
     <button id="stopBtn" disabled title="请求安全停止：不再自动回写，引擎任务自然收尾"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="2" width="8" height="8" rx="1" fill="currentColor"/></svg>停止</button>
     <button id="pushBtn" disabled title="把布线结果写回嘉立创画布并重建铺铜">回写画布 + 重铺铜</button>
   </div>
 
-  <div class="modes">
-    <label for="modeSel">布线模式</label>
-    <select id="modeSel" title="standard=标准参照（全开关 0，逐字节参照）；humanlike=像人布 P1 预设">
-      <option value="humanlike" selected>像人布 · 总线平行熨烫（出厂推荐）</option>
-      <option value="reference">标准参照（回归基线）</option>
-    </select>
-    <label id="modeActive" title="当前任务实际生效的预设">—</label>
-  </div>
+  <details class="adv-rules" id="advRules">
+    <summary><i class="chev"></i>⚙️ 高级布线规则<span class="summary-text" id="advSummary">1oz · ΔT10°C · 自适应 · 差分 · 锁人工</span></summary>
+    <div class="adv-body">
+      <div class="adv-row">
+        <label for="presetSel">布线档位</label>
+        <select id="presetSel" title="布线档位。精布优先是默认档；10 秒快探布局先诊断拥堵堵点">
+          <option value="quality:12" selected>完整精布（像人布）</option>
+          <option value="probe:10">10 秒快探布局</option>
+          <option value="speed:12">速度优先</option>
+          <option value="speed:1">快速试布</option>
+        </select>
+        <label for="modeSel">布线模式</label>
+        <select id="modeSel" title="standard=标准参照（全开关 0，逐字节参照）；humanlike=像人布 P1 预设">
+          <option value="humanlike" selected>像人布 · 总线平行熨烫（出厂推荐）</option>
+          <option value="reference">标准参照（回归基线）</option>
+        </select>
+        <label id="modeActive" title="当前任务实际生效的预设" style="color:var(--text-3)">—</label>
+      </div>
+      <div class="adv-row">
+        <label for="copperOzSel">铜厚温升</label>
+        <select id="copperOzSel" title="IPC-2152 铜厚"><option value="1" selected>1oz 铜厚</option><option value="2">2oz 铜厚</option></select>
+        <select id="tempRiseSel" title="IPC-2152 允许温升"><option value="10" selected>ΔT 10°C</option><option value="20">ΔT 20°C</option></select>
+        <span id="ipcPanelBadge" style="flex:1;min-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+      </div>
+      <div class="adv-row" style="gap:14px">
+        <label class="chk"><input type="checkbox" id="keepManualChk" checked>保留已有人工走线与引导过孔</label>
+        <label class="chk" title="按 IPC-2152 载流与受控阻抗分级计算每网线宽，并在 BGA/细间距密集区自动收窄"><input type="checkbox" id="adaptiveWidthChk" checked>自适应线宽 · IPC-2152 分级 + BGA 收窄</label>
+        <label class="chk" title="对检测到的差分对自动执行 45° 蛇形等长绕线并受 ExactDRC 门禁保护"><input type="checkbox" id="diffMatchChk" checked>差分对自动等长蛇形绕线</label>
+      </div>
+    </div>
+  </details>
+  <div id="v21AppliedStats" style="display:none;padding:0 12px 6px;font-size:11px;color:var(--ok);line-height:1.35"></div>
+
+  <section class="v21-card hidden" id="ipcCard" aria-label="IPC-2152 自动线宽规则">
+    <div class="v21-head">
+      <b>IPC-2152 自动规则推荐</b>
+      <button class="tbtn" id="ipcCloseBtn" title="收起">收起</button>
+    </div>
+    <div class="v21-grid" id="ipcGrid"></div>
+    <div style="color:var(--text-2);font-size:10.5px;margin-top:4px" id="ipcImpNote"></div>
+  </section>
+
+  <section class="v21-card hidden" id="probeCard" aria-label="10 秒快探堵点诊断卡片">
+    <div class="v21-head">
+      <b>堵点诊断卡片</b>
+      <button class="tbtn" id="probeClearBtn" title="清除嘉立创画布上的堵点高亮与选中">清除高亮</button>
+      <button class="tbtn" id="probeCopyBtn" title="复制堵点诊断摘要">复制诊断</button>
+      <button class="tbtn" id="probeCloseBtn" title="收起">收起</button>
+    </div>
+    <div class="v21-grid" id="probeSummary"></div>
+    <div class="probe-map-wrap hidden" id="probeHeatmapWrap">
+      <svg id="probeHeatmap" class="probe-map" viewBox="0 0 280 112" role="img" aria-label="2D 堵点热力图"></svg>
+    </div>
+    <div class="v21-bn-list" id="probeBottlenecks"></div>
+  </section>
 
   <div class="gpu-block" id="gpuBlock" role="alert">
     <b>需要 NVIDIA 独立显卡（GTX / RTX）</b><br>
@@ -319,6 +472,7 @@
   </section>
 
   <footer class="results">
+    <div class="delta-bar hidden" id="deltaBar"></div>
     <div class="kpis">
       <div class="kpi"><span>布通率</span><b id="resRate">--</b></div>
       <div class="kpi"><span>已布线</span><b id="resTasks">--</b></div>
@@ -326,6 +480,19 @@
       <div class="kpi" title="Clearance / Dangling Copper / SES 警告"><span>DRC</span><b id="resDrc">--</b></div>
     </div>
     <div class="rnote" id="nativeDrc">尚未布线</div>
+    <details class="scorecard hidden" id="scorecardDetails">
+      <summary><i class="chev"></i>实测成绩单（线宽 / 等长 / 锁线）</summary>
+      <div class="sc-body" id="scorecardBody"></div>
+    </details>
+    <div class="foot-tools">
+      <button type="button" id="restoreSnapshotBtn" title="恢复上次布线或清线前自动保存的板卡快照">↩ 恢复上次快照</button>
+      <button type="button" id="exportReportBtn" title="本地导出单文件 HTML + Markdown 工程自检交付报告">📄 导出交付报告</button>
+    </div>
+    <div style="display:flex;align-items:center;gap:6px;margin-top:6px;border-top:1px solid var(--stroke);padding-top:6px">
+      <button type="button" class="tbtn" id="panelUpdateBtn" title="只读检查 GitHub Releases 最新版本">检查更新</button>
+      <button type="button" class="tbtn" id="panelStarBtn" title="打开 GitHub 仓库页面支持开源项目">GitHub Star</button>
+      <span id="panelUpdateMsg" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:var(--text-3);text-align:right"></span>
+    </div>
   </footer>
 
 </main>
@@ -398,8 +565,224 @@
     project: "", jobId: "", jobFromSide: false, jobFinished: false, flushLeft: 0,
     stopped: false, pushed: false, pollTick: 0, lastStatus: null, lastSeq: 0,
     engineOk: null, edaOk: null, gpuName: "", dfm: null, prevTail: null,
-    betaGate: false, pushedJobId: "", mode: "reference",
+    betaGate: false, pushedJobId: "", mode: "reference", lastProbe: null,
   };
+
+  function escapeHtml(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
+  function renderProbeHeatmap(p) {
+    const wrap = $("probeHeatmapWrap"), svg = $("probeHeatmap");
+    if (!wrap || !svg) return;
+    const bns = (p && Array.isArray(p.bottlenecks)) ? p.bottlenecks : [];
+    if (!bns.length) { wrap.classList.add("hidden"); svg.innerHTML = ""; return; }
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    if (p.board_bounds && p.board_bounds.length === 4) {
+      x0 = num(p.board_bounds[0]); y0 = num(p.board_bounds[1]);
+      x1 = num(p.board_bounds[2]); y1 = num(p.board_bounds[3]);
+    } else {
+      for (const b of bns) {
+        x0 = Math.min(x0, num(b.x0_mil)); y0 = Math.min(y0, num(b.y0_mil));
+        x1 = Math.max(x1, num(b.x1_mil)); y1 = Math.max(y1, num(b.y1_mil));
+      }
+      const px = Math.max(80, (x1 - x0) * 0.18), py = Math.max(80, (y1 - y0) * 0.18);
+      x0 -= px; y0 -= py; x1 += px; y1 += py;
+    }
+    const W = 280, H = 112, pad = 10;
+    const bw = Math.max(1, x1 - x0), bh = Math.max(1, y1 - y0);
+    const scale = Math.min((W - pad * 2) / bw, (H - pad * 2) / bh);
+    const ox = (W - bw * scale) * 0.5, oy = (H - bh * scale) * 0.5;
+    const mx = (x) => ox + (x - x0) * scale;
+    const my = (y) => oy + (bh - (y - y0)) * scale;
+    const maxOv = Math.max(1, ...bns.map((b) => num(b.overflow_count, 1)));
+    let out = '<rect x="' + ox.toFixed(1) + '" y="' + oy.toFixed(1) + '" width="' + (bw * scale).toFixed(1)
+      + '" height="' + (bh * scale).toFixed(1) + '" rx="3" fill="var(--surface)" stroke="var(--stroke-2)" stroke-width="1"/>';
+    bns.forEach((b, i) => {
+      const rx = mx(num(b.x0_mil)), ry = my(num(b.y1_mil));
+      const rw = Math.max(12, Math.abs(mx(num(b.x1_mil)) - rx));
+      const rh = Math.max(12, Math.abs(my(num(b.y0_mil)) - ry));
+      const ratio = Math.min(1, num(b.overflow_count, 1) / maxOv);
+      const col = ratio >= 0.65 ? "#E5484D" : "#F5A524";
+      const op = (0.28 + ratio * 0.42).toFixed(2);
+      const comp = (b.nearby_components && b.nearby_components[0]) ? String(b.nearby_components[0]) : "";
+      const shortLbl = (rw >= 44 && comp) ? ("#" + (i + 1) + " " + comp) : ("#" + (i + 1));
+      const fSize = rw >= 48 ? 8 : (rw >= 32 ? 7.5 : 7);
+      const cx = rx + rw * 0.5, cy = ry + rh * 0.5;
+      out += '<g class="bn-zone" data-bn-idx="' + i + '">'
+        + '<title>#' + (i + 1) + (comp ? ' ' + escapeHtml(comp) : '') + ' · 溢出 ' + (b.overflow_count || 0) + '</title>'
+        + '<rect x="' + (rx + 0.5).toFixed(1) + '" y="' + (ry + 0.5).toFixed(1) + '" width="' + Math.max(8, rw - 1).toFixed(1) + '" height="' + Math.max(8, rh - 1).toFixed(1)
+        + '" rx="2.5" fill="' + col + '" fill-opacity="' + op + '" stroke="' + col + '" stroke-width="1"/>'
+        + '<text x="' + cx.toFixed(1) + '" y="' + (cy + 2.5).toFixed(1) + '" font-size="' + fSize + '" font-weight="600" text-anchor="middle" fill="var(--text)">'
+        + escapeHtml(shortLbl) + '</text></g>';
+    });
+    svg.innerHTML = out;
+    wrap.classList.remove("hidden");
+  }
+
+  function renderIpcCard(ipc) {
+    if (!ipc || !ipc.tiers) return;
+    const card = $("ipcCard"), grid = $("ipcGrid"), note = $("ipcImpNote");
+    if (!card || !grid) return;
+    const t = ipc.tiers;
+    grid.innerHTML = [
+      ["电源/地 (" + (t.power.count || 0) + ")", (t.power.width_mil || "-") + " mil"],
+      ["差分对 (" + (t.diff_pair.count || 0) + ")", (t.diff_pair.width_mil || "-") + "/" + (t.diff_pair.clearance_mil || "-") + " mil"],
+      ["时钟 (" + (t.clock.count || 0) + ")", (t.clock.width_mil || "-") + "/" + (t.clock.clearance_mil || "-") + " mil"],
+      ["信号 (" + (t.signal.count || 0) + ")", (t.signal.width_mil || "-") + " mil"],
+    ].map(([k, v]) => "<div><span>" + escapeHtml(k) + "：</span><b>" + escapeHtml(v) + "</b></div>").join("");
+    const imp = ipc.impedance || {};
+    if (note) {
+      note.textContent = (ipc.copper_oz || 1) + "oz / ΔT=" + (ipc.temp_rise_c || 10) + "°C · "
+        + "USB 90Ω " + ((imp.usb_90_ohm || {}).width_mil || "-") + "/" + ((imp.usb_90_ohm || {}).spacing_mil || "-")
+        + " · 差分 100Ω " + ((imp.diff_100_ohm || {}).width_mil || "-") + "/" + ((imp.diff_100_ohm || {}).spacing_mil || "-") + " mil";
+    }
+    card.classList.remove("hidden");
+  }
+
+  function renderDeltaBar(s) {
+    const bar = $("deltaBar");
+    if (!bar || !s || s.state !== "done") return;
+    const r = s.result || {}, drc = s.drc || {};
+    const cur = {
+      comp: s.completion_pct != null ? num(s.completion_pct) : null,
+      sec: num(s.elapsed_sec),
+      vias: r.vias != null ? num(r.vias) : null,
+      ce: drc.clearance_error != null ? num(drc.clearance_error) : null,
+    };
+    let prev = null;
+    try { prev = JSON.parse(localStorage.getItem("gpurouter.prevRun") || "null"); } catch (_e) { prev = null; }
+    if (prev && prev.jobId !== s.job_id) {
+      const parts = [];
+      if (prev.comp != null && cur.comp != null) {
+        const dc = cur.comp - prev.comp;
+        parts.push("布通 " + prev.comp.toFixed(1) + "%→" + cur.comp.toFixed(1) + "% (" + (dc >= 0 ? "+" : "") + dc.toFixed(1) + "%)");
+      }
+      if (prev.sec != null) {
+        const ds = Math.round(cur.sec - prev.sec);
+        parts.push("耗时 " + Math.round(prev.sec) + "s→" + Math.round(cur.sec) + "s (" + (ds >= 0 ? "+" : "") + ds + "s)");
+      }
+      if (prev.vias != null && cur.vias != null) {
+        const dv = Math.round(cur.vias - prev.vias);
+        parts.push("过孔 " + Math.round(prev.vias) + "→" + Math.round(cur.vias) + " (" + (dv >= 0 ? "+" : "") + dv + ")");
+      }
+      if (parts.length) {
+        bar.textContent = "上次 vs 本次：" + parts.join(" · ");
+        bar.classList.remove("hidden");
+      }
+    }
+    try {
+      localStorage.setItem("gpurouter.prevRun", JSON.stringify({
+        jobId: s.job_id, comp: cur.comp, sec: cur.sec, vias: cur.vias, ce: cur.ce,
+      }));
+    } catch (_e) { /* ignore */ }
+  }
+
+  function renderScorecard(s, aw, dm) {
+    const det = $("scorecardDetails"), body = $("scorecardBody");
+    if (!det || !body) return;
+    const secs = [];
+    if (aw && aw.enabled) {
+      const sample = (aw.widened_nets_sample || []).slice(0, 6).map((x) => escapeHtml(x.net) + " " + x.width_mil + "mil").join("、");
+      secs.push('<div class="sc-sec"><b>自适应线宽：</b>更新 ' + fmtInt(aw.nets_updated || 0) + "/" + fmtInt(aw.nets_total || 0)
+        + ' 网 · BGA/密集区收窄 <b>' + fmtInt(aw.neckdown_count || 0) + '</b> 任务'
+        + (sample ? '<br>加宽样例：' + sample : '') + '</div>');
+    }
+    if (dm && (dm.enabled || num(dm.diff_pairs_detected) > 0)) {
+      const ptxt = (dm.pairs_detail || []).slice(0, 5).map((p) =>
+        escapeHtml(p.pair) + ": " + num(p.before_mil).toFixed(1) + "→" + num(p.after_mil).toFixed(1) + "mil (" + escapeHtml(p.status) + ")"
+      ).join("；");
+      secs.push('<div class="sc-sec"><b>差分等长：</b>' + fmtInt(dm.diff_pairs_tuned || 0) + "/" + fmtInt(dm.diff_pairs_detected || 0)
+        + ' 对 · 最大偏斜 ' + num(dm.max_skew_before_mil).toFixed(1) + "→" + num(dm.max_skew_after_mil).toFixed(1) + ' mil'
+        + (ptxt ? '<br>' + ptxt : '') + '</div>');
+    }
+    const lt = num(s.manual_locked_tracks), lv = num(s.manual_locked_vias);
+    if (s.manual_preserved === true) {
+      secs.push('<div class="sc-sec"><b>人工锁线：</b><span style="color:var(--ok)">✓ 保留校验通过</span>（走线 ' + lt + ' · 过孔 ' + lv + '）</div>');
+    } else if (s.manual_preserved === false) {
+      secs.push('<div class="sc-sec"><b>人工锁线：</b><span style="color:var(--bad)">✗ ' + escapeHtml(s.manual_lock_warning || "未完整保留") + '</span></div>');
+    } else if (lt > 0 || lv > 0) {
+      secs.push('<div class="sc-sec"><b>人工锁线：</b>已锁定走线 ' + lt + ' · 过孔 ' + lv + '</div>');
+    }
+    if (secs.length) {
+      body.innerHTML = secs.join("");
+      det.classList.remove("hidden");
+    } else {
+      det.classList.add("hidden");
+    }
+  }
+
+  function updateAdvSummary() {
+    const el = $("advSummary");
+    if (!el) return;
+    const parts = [($("copperOzSel") ? $("copperOzSel").value : "1") + "oz", "ΔT" + ($("tempRiseSel") ? $("tempRiseSel").value : "10") + "°C"];
+    if ($("adaptiveWidthChk") && $("adaptiveWidthChk").checked) parts.push("自适应");
+    if ($("diffMatchChk") && $("diffMatchChk").checked) parts.push("差分");
+    if ($("keepManualChk") && $("keepManualChk").checked) parts.push("锁人工");
+    el.textContent = parts.join(" · ");
+  }
+
+  function applyScene(scene) {
+    document.querySelectorAll("#sceneGrid .scene-card").forEach((el) => {
+      el.classList.toggle("active", el.getAttribute("data-scene") === scene);
+    });
+    if (scene === "probe") {
+      if ($("presetSel")) $("presetSel").value = "probe:10";
+    } else if (scene === "humanlike") {
+      if ($("presetSel")) $("presetSel").value = "quality:12";
+      if ($("modeSel")) $("modeSel").value = "humanlike";
+      if ($("adaptiveWidthChk")) $("adaptiveWidthChk").checked = true;
+      if ($("diffMatchChk")) $("diffMatchChk").checked = true;
+    } else if (scene === "patch") {
+      if ($("presetSel")) $("presetSel").value = "quality:12";
+      if ($("modeSel")) $("modeSel").value = "humanlike";
+      if ($("keepManualChk")) $("keepManualChk").checked = true;
+    } else if (scene === "speed") {
+      if ($("presetSel")) $("presetSel").value = "speed:12";
+      if ($("adaptiveWidthChk")) $("adaptiveWidthChk").checked = false;
+      if ($("diffMatchChk")) $("diffMatchChk").checked = false;
+    }
+    updateAdvSummary();
+  }
+  document.querySelectorAll("#sceneGrid .scene-card").forEach((btn) => {
+    btn.addEventListener("click", () => applyScene(btn.getAttribute("data-scene")));
+  });
+  ["copperOzSel", "tempRiseSel", "adaptiveWidthChk", "diffMatchChk", "keepManualChk"].forEach((id) => {
+    const el = $(id);
+    if (el) el.addEventListener("change", updateAdvSummary);
+  });
+
+  function renderProbeCard(p) {
+    if (!p) return;
+    state.lastProbe = p;
+    const card = $("probeCard"), sum = $("probeSummary"), list = $("probeBottlenecks");
+    if (!card || !sum || !list) return;
+    sum.innerHTML = [
+      ["布通率", (p.completion_pct != null ? Number(p.completion_pct).toFixed(1) + "%" : "--")],
+      ["耗时", (p.elapsed_s != null ? Number(p.elapsed_s).toFixed(1) + " s" : "--")],
+      ["任务", (p.routed_tasks || 0) + " / " + (p.total_tasks || 0)],
+      ["未布通网", (p.unrouted_nets || []).length + " 个"],
+    ].map(([k, v]) => "<div><span>" + escapeHtml(k) + "：</span><b>" + escapeHtml(v) + "</b></div>").join("");
+    renderProbeHeatmap(p);
+    const bns = p.bottlenecks || [];
+    if (!bns.length) {
+      list.innerHTML = '<div style="color:var(--ok);padding:4px 0">未检测到显著通道拥堵堵点，可直接进入完整精布！</div>';
+    } else {
+      list.innerHTML = bns.map((b, i) => {
+        const comps = (b.nearby_components || []).join(" / ") || "-";
+        const nets = (b.blocked_nets || []).slice(0, 4).join(", ") || "-";
+        return '<div class="v21-bn">'
+          + '<div class="v21-bn-head">'
+          + '<div class="coord">#' + (i + 1) + ' (' + Math.round(b.x0_mil) + ',' + Math.round(b.y0_mil) + ')–(' + Math.round(b.x1_mil) + ',' + Math.round(b.y1_mil) + ') mil · 溢出 ' + (b.overflow_count || 0) + ' · 器件 ' + escapeHtml(comps) + '</div>'
+          + '<button type="button" class="v21-loc-btn" data-bn-idx="' + i + '" title="在嘉立创 EDA 画布缩放定位并高亮相关器件">画布定位</button>'
+          + '</div>'
+          + '<div class="adv">' + escapeHtml(b.advice_zh || "") + '</div>'
+          + '<div class="coord">阻塞网：' + escapeHtml(nets) + '</div>'
+          + '</div>';
+      }).join("");
+    }
+    card.classList.remove("hidden");
+  }
 
   // ---- console: lines appear one at a time, newest at the bottom ---------
   const cons = {
@@ -625,6 +1008,27 @@
       el.textContent = "--";
       $("nativeDrc").textContent = "ExactDRC 结果不可用";
     }
+    const statEl = $("v21AppliedStats");
+    const aw = s.adaptive_width_stats || s.adaptive_width;
+    const dm = s.diff_length_match_stats || s.diff_length_match;
+    if (statEl) {
+      const parts = [];
+      if (aw && aw.enabled) {
+        const nk = num(aw.neckdown_count);
+        parts.push("自适应线宽 " + fmtInt(aw.nets_updated || 0) + "/" + fmtInt(aw.nets_total || 0) + " 网 (" + (aw.copper_oz || 1) + "oz/ΔT" + (aw.temp_rise_c || 10) + "°C" + (nk > 0 ? " · BGA收窄 " + nk : "") + ")");
+      }
+      if (dm && (dm.enabled || num(dm.diff_pairs_detected) > 0)) {
+        parts.push("差分等长 " + fmtInt(dm.diff_pairs_tuned || 0) + "/" + fmtInt(dm.diff_pairs_detected || 0) + " 对 (最大偏差 " + num(dm.max_skew_before_mil).toFixed(1) + "→" + num(dm.max_skew_after_mil).toFixed(1) + " mil)");
+      }
+      if (s.manual_lock_warning) {
+        parts.push("⚠ " + String(s.manual_lock_warning));
+      }
+      statEl.textContent = parts.join(" · ");
+      statEl.style.display = parts.length ? "block" : "none";
+      statEl.style.color = s.manual_lock_warning ? "var(--bad)" : "var(--ok)";
+    }
+    if (typeof renderDeltaBar === "function") renderDeltaBar(s);
+    if (typeof renderScorecard === "function") renderScorecard(s, aw, dm);
   }
 
   function applyStatus(s) {
@@ -791,24 +1195,150 @@
     });
   }
 
+  function locateBottleneckByIndex(idx, btn) {
+    const p = state.lastProbe;
+    const b = p && Array.isArray(p.bottlenecks) ? p.bottlenecks[idx] : null;
+    if (!b) return;
+    const comps = Array.isArray(b.nearby_components) ? b.nearby_components : [];
+    const cx = Math.round((num(b.x0_mil) + num(b.x1_mil)) * 0.5);
+    const cy = Math.round((num(b.y0_mil) + num(b.y1_mil)) * 0.5);
+    const fallbackCoord = (comps.length ? comps.join(" / ") + " " : "") + "(" + cx + ", " + cy + ") mil";
+    if (btn) btn.disabled = true;
+    api("POST", "/api/probe/locate", {
+      x0_mil: num(b.x0_mil), y0_mil: num(b.y0_mil),
+      x1_mil: num(b.x1_mil), y1_mil: num(b.y1_mil),
+      label: b.advice_zh || ("堵点 #" + (idx + 1)),
+      components: comps,
+    }).then((res) => {
+      if (btn) btn.disabled = false;
+      if (res && res.dispatched) {
+        showToast("已发送至嘉立创画布定位");
+        cons.local("ok", "已发送至嘉立创画布定位：" + (res.coord_text || fallbackCoord));
+      } else {
+        const coord = (res && res.coord_text) || fallbackCoord;
+        mcpWriteClipboard(coord).then(() => {
+          showToast("未连接嘉立创，已复制坐标");
+          cons.local("warn", "未连接嘉立创，已复制坐标：" + coord);
+        });
+      }
+    }).catch(() => {
+      if (btn) btn.disabled = false;
+      mcpWriteClipboard(fallbackCoord).then(() => showToast("未连接嘉立创，已复制坐标"));
+    });
+  }
+
+  if ($("ipcCloseBtn")) $("ipcCloseBtn").addEventListener("click", () => $("ipcCard").classList.add("hidden"));
+  if ($("probeCloseBtn")) $("probeCloseBtn").addEventListener("click", () => $("probeCard").classList.add("hidden"));
+  if ($("probeClearBtn")) $("probeClearBtn").addEventListener("click", () => {
+    api("POST", "/api/probe/clear", {}).then((res) => {
+      if (res && res.dispatched) { showToast("已清除画布堵点高亮"); cons.local("ok", "已清除画布堵点高亮"); }
+      else showToast((res && res.message) || "未连接嘉立创");
+    });
+  });
+  if ($("probeHeatmap")) $("probeHeatmap").addEventListener("click", (ev) => {
+    const g = ev.target && ev.target.closest ? ev.target.closest("[data-bn-idx]") : null;
+    if (g) locateBottleneckByIndex(Number(g.getAttribute("data-bn-idx")), null);
+  });
+  if ($("probeBottlenecks")) $("probeBottlenecks").addEventListener("click", (ev) => {
+    const btn = ev.target && ev.target.closest ? ev.target.closest("[data-bn-idx]") : null;
+    if (btn) locateBottleneckByIndex(Number(btn.getAttribute("data-bn-idx")), btn);
+  });
+  if ($("restoreSnapshotBtn")) $("restoreSnapshotBtn").addEventListener("click", () => {
+    api("POST", "/api/snapshot/restore", { board_name: state.project || "" }).then((res) => {
+      if (res && res.ok) {
+        showToast(res.message || "已恢复快照");
+        cons.local(res.dispatched ? "ok" : "info", res.message || "已处理快照恢复");
+      } else {
+        const msg = (res && res.message) || "暂无可恢复的快照";
+        showToast(msg);
+        cons.local("warn", msg);
+      }
+    });
+  });
+  if ($("exportReportBtn")) $("exportReportBtn").addEventListener("click", () => {
+    api("POST", "/api/report/export", {
+      job_id: state.jobId || "",
+      board_name: state.project || "",
+      open_folder: true,
+    }).then((res) => {
+      if (res && res.ok) {
+        const msg = "已导出报告：" + (res.filename_html || "report.html");
+        showToast(msg);
+        cons.local("ok", msg + " · " + (res.output_dir || ""));
+      } else {
+        const msg = "导出报告失败：" + ((res && res.message) || "未知错误");
+        showToast(msg);
+        cons.local("err", msg);
+      }
+    });
+  });
+  if ($("probeCopyBtn")) $("probeCopyBtn").addEventListener("click", () => {
+    const p = state.lastProbe;
+    if (!p) { showToast("暂无快探结果"); return; }
+    const lines = [p.summary_zh || ("快探布通率 " + p.completion_pct + "%")];
+    (p.bottlenecks || []).forEach((b, i) => {
+      lines.push((i + 1) + ". [" + Math.round(b.x0_mil) + "," + Math.round(b.y0_mil) + "]–[" + Math.round(b.x1_mil) + "," + Math.round(b.y1_mil) + "] mil 溢出=" + b.overflow_count + " " + (b.advice_zh || ""));
+    });
+    const txt = lines.join("\n");
+    mcpWriteClipboard(txt).then(() => showToast("已复制堵点诊断摘要"));
+  });
+
+  if ($("modeSel")) $("modeSel").addEventListener("change", () => {
+    const isHuman = $("modeSel").value === "humanlike";
+    if ($("adaptiveWidthChk")) $("adaptiveWidthChk").checked = isHuman;
+    if ($("diffMatchChk")) $("diffMatchChk").checked = isHuman;
+  });
+
   $("startBtn").addEventListener("click", () => {
     if (!state.project) { showToast("未检测到嘉立创工程"); return; }
+    const selVal = $("presetSel").value;
+    const keepManual = $("keepManualChk") ? Boolean($("keepManualChk").checked) : true;
+    const oz = $("copperOzSel") ? $("copperOzSel").value : "1";
+    const dt = $("tempRiseSel") ? $("tempRiseSel").value : "10";
+    if (selVal === "probe:10") {
+      cons.local("info", "10 秒快探布局开始…");
+      doPull().then((pull) => {
+        if (!pull || !pull.ok) throw new Error((pull && (pull.message || pull.error)) || "读取板图失败");
+        return api("POST", "/api/probe", { board_path: pull.board_path, time_budget_s: 10.0, keep_manual_routes: keepManual });
+      }).then((res) => {
+        if (!res || !res.ok) throw new Error((res && res.message) || "快探失败");
+        const p = res.probe || {};
+        renderProbeCard(p);
+        cons.local("ok", p.summary_zh || "快探完成");
+        showToast("10 秒快探完成 · 布通率 " + Number(p.completion_pct || 0).toFixed(1) + "%");
+      }).catch((e) => {
+        const msg = "快探失败：" + (e.message || e);
+        showToast(msg);
+        cons.local("err", msg);
+      });
+      return;
+    }
     const chosen = $("presetSel").selectedOptions[0];
-    const preset = PRESETS[$("presetSel").value] || PRESETS["quality:12"];
+    const preset = PRESETS[selVal] || PRESETS["quality:12"];
     const mode = $("modeSel").value;
+    const adaptiveWidth = $("adaptiveWidthChk") ? Boolean($("adaptiveWidthChk").checked) : (mode === "humanlike");
+    const diffMatch = $("diffMatchChk") ? Boolean($("diffMatchChk").checked) : (mode === "humanlike");
     state.mode = mode;
     cons.local("info", "开始布线 · " + (chosen ? chosen.text : "精布优先")
-      + " · " + (MODE_LABEL[mode] || mode) + " · 45°");
+      + " · " + (MODE_LABEL[mode] || mode) + " · 45°" + (keepManual ? " · 保留人工走线" : ""));
     doPull().then((pull) => {
       if (!pull || !pull.ok) throw new Error((pull && (pull.message || pull.error)) || "读取板图失败");
-      return api("GET", "/api/dfm?board_path=" + encodeURIComponent(pull.board_path)).then((rep) => {
+      return api("GET", "/api/dfm?board_path=" + encodeURIComponent(pull.board_path) + "&copper_oz=" + encodeURIComponent(oz) + "&temp_rise_c=" + encodeURIComponent(dt)).then((rep) => {
         if (rep && rep.ok && rep.dfm) state.dfm = rep.dfm;
+        if (rep && rep.ok && rep.ipc_rules) {
+          state.ipc = rep.ipc_rules;
+          renderIpcCard(rep.ipc_rules);
+          if ($("ipcPanelBadge")) $("ipcPanelBadge").textContent = rep.ipc_rules.summary_zh || "";
+        }
         const body = {
           board_path: pull.board_path, project: state.project,
           preset: mode, speed_mode: preset[0], corner_style: "45",
-          dfm_safe: true, max_iters: preset[1],
+          adaptive_width: adaptiveWidth, copper_oz: num(oz, 1.0), temp_rise_c: num(dt, 10.0),
+          diff_length_match: diffMatch,
+          dfm_safe: true, keep_manual_routes: keepManual, max_iters: preset[1],
         };
-        if (state.dfm && state.dfm.recommendations) body.rule_overrides = state.dfm.recommendations;
+        if (state.ipc && state.ipc.rule_overrides) body.rule_overrides = state.ipc.rule_overrides;
+        else if (state.dfm && state.dfm.recommendations) body.rule_overrides = state.dfm.recommendations;
         return api("POST", "/api/route", body);
       });
     }).then((started) => {
@@ -1014,9 +1544,35 @@
     if (!url) { showToast("反馈地址尚未就绪，请稍后重试"); return; }
     try { window.open(url, "_blank"); } catch (e) { showToast("已生成反馈地址：" + url); }
   });
+  let panelRepoUrl = "";
+  api("GET", "/api/star/status").then((r) => {
+    if (r && r.ok && r.repo_url) panelRepoUrl = String(r.repo_url);
+  });
+  if ($("panelUpdateBtn")) $("panelUpdateBtn").addEventListener("click", () => {
+    const el = $("panelUpdateMsg");
+    if (el) el.textContent = "检查中...";
+    api("GET", "/api/update/check?force=1").then((r) => {
+      if (!r || !r.ok) { if (el) el.textContent = "检查失败"; return; }
+      if (r.error) { if (el) el.textContent = "离线或检查失败"; showToast("当前无法连接 GitHub"); return; }
+      if (r.update_available) {
+        if (el) el.textContent = "发现新版本 " + r.latest_version;
+        showToast("发现新版本 " + r.latest_version + "，可在侧边栏一键更新");
+      } else {
+        if (el) el.textContent = "已是最新 v" + String(r.current_version || "").replace(/^v/i, "");
+        showToast("当前已是最新版本");
+      }
+    });
+  });
+  if ($("panelStarBtn")) $("panelStarBtn").addEventListener("click", () => {
+    api("POST", "/api/star/action", { action: "open" }).then((r) => {
+      const url = (r && r.repo_url) || panelRepoUrl;
+      if (url) { try { window.open(url, "_blank"); } catch (e) { showToast("请访问：" + url); } }
+    });
+  });
 
   // ---- start -------------------------------------------------------------
   buildMetrics();
+  updateAdvSummary();
   applyTheme();
   loadMcpSnippets();
   loadFeedbackBundle();

@@ -10,6 +10,7 @@ Coordinates:
 """
 from __future__ import annotations
 
+import copy
 import dataclasses
 import math
 import time
@@ -37,8 +38,9 @@ from .post_smooth import SmoothConfig, enforce_zero_clearance, smooth_route
 # every production default remain byte-for-byte unchanged.
 from .human_width import HUMAN_WIDTH_ENABLED, apply_human_width
 from .human_clean import HUMAN_CLEAN_ENABLED, apply_human_clean
-from .human_diff import HUMAN_DIFF_ENABLED, apply_human_diff
+from .human_diff import apply_human_diff, is_human_diff_enabled, summarize_diff_telemetry
 from .human_bus_iron import enabled as bus_iron_enabled, apply_human_bus_iron
+from . import ipc_adaptive as _ipc_adaptive
 from .si_audit import audit_si
 from ..telemetry import ProgressTracker, get_progress
 
@@ -77,6 +79,19 @@ class EngineConfig:
     #: in-engine legalisation, no smoothing).  'speed' is for validating a
     #: placement early, never for a final board.
     speed_mode: str = "quality"
+    #: v2.1 P0-3 Keep-Manual-Routes: treat pre-routed/locked tracks & vias as
+    #: hard clearance obstacles, skip already-connected pairs, and preserve
+    #: them intact on export.
+    keep_manual_routes: bool = True
+    #: v2.1 Adaptive per-net trace widths (IPC-2152).  Default OFF so
+    #: ``--preset reference`` and all-OFF tests remain byte-identical.
+    adaptive_width: bool = False
+    copper_oz: float = 1.0
+    temp_rise_c: float = 10.0
+    per_net_widths_mil: Optional[Dict[str, float]] = None
+    #: v2.1 Diff-pair length matching override (``None`` follows runtime env
+    #: ``GPUROUTER_HUMAN_DIFF=1`` / ``GPUROUTER_HR_DIFF=1``, default OFF).
+    diff_length_match: Optional[bool] = None
 
 
 def create_default_bus() -> PluginBus:
@@ -172,6 +187,14 @@ class RoutingEngine:
         prog.start_stage("constraints", "compiling electrical constraints")
         cs = constraints or ConstraintsSet.from_board_defaults(board)
         cs.compile_electrical(board)
+        adaptive_report: Optional[dict] = None
+        if self.config.adaptive_width or self.config.per_net_widths_mil:
+            adaptive_report = cs.apply_ipc_widths(
+                board,
+                copper_oz=self.config.copper_oz,
+                temp_rise_c=self.config.temp_rise_c,
+                per_net_widths_mil=self.config.per_net_widths_mil,
+            )
         if self.config.dfm_safe:
             net_part = apply_dfm_safe(board, cs)
             dfm_report["nets_adjusted"] = net_part.get("nets_adjusted", [])
@@ -193,7 +216,7 @@ class RoutingEngine:
 
         prog.start_stage("pathfinder", "negotiated congestion routing")
         self.bus.emit_stage("pathfinder", {"max_iters": self.config.max_iters})
-        tracks, vias, unrouted, pf_stats = run_pathfinder_routing(
+        pf_kwargs = dict(
             board=board,
             constraints=cs,
             fanout=fanout,
@@ -208,7 +231,80 @@ class RoutingEngine:
             strict_legalize=eff_strict_legalize,
             plane_pad_ids=plane_report.plane_pad_ids,
             progress=prog,
+            keep_manual_routes=bool(self.config.keep_manual_routes),
         )
+        tracks, vias, unrouted, pf_stats = run_pathfinder_routing(**pf_kwargs)
+        adaptive_relax_report: Optional[dict] = None
+        # Wave 6 opt-in: general IPC-2152 adaptive per-net width relaxation.
+        # Default OFF: no extra solve, no telemetry, byte-identical default path.
+        if _ipc_adaptive.adaptive_relax_enabled() and (
+            adaptive_report is not None or bool(getattr(cs, "net_width_mil", None))
+        ):
+            _t_relax = time.perf_counter()
+            widened = _ipc_adaptive.widened_nets(board, cs, adaptive_report)
+            relax: Dict[str, float] = {}
+            best_unrouted = len(unrouted)
+            triggered = False
+            for _round in range(_ipc_adaptive.max_rounds()):
+                if best_unrouted <= 0:
+                    break
+                # Unrouted nets whose routing-time true width came from
+                # IPC widening get a direct step-back toward nominal.  This is
+                # the general replacement for the Wave 5 board-name whitelist.
+                direct_blocked = {
+                    pair[0] for pair in unrouted
+                    if isinstance(pair, (tuple, list)) and pair
+                    and isinstance(pair[0], str)
+                    and pair[0] in (getattr(cs, "net_width_mil", None) or {})
+                }
+                indirect_blocked = _ipc_adaptive.blocked_nets_from_unrouted(
+                    unrouted, widened, board=board, constraints=cs)
+                candidate = _ipc_adaptive.next_width_relaxation(
+                    widened, direct_blocked | indirect_blocked, board, relax,
+                    constraints=cs)
+                active_widths = getattr(cs, "net_width_mil", None) or {}
+                signal_nominal = max(float(board.rules.track_width_min),
+                                     float(board.rules.track_width_default))
+                for net in direct_blocked:
+                    if net not in active_widths:
+                        continue
+                    current = float(active_widths[net])
+                    floor = max(float(board.rules.track_width_min),
+                                float(cs.per_net[net].min_width_mil or 0.0)) if net in cs.per_net else signal_nominal
+                    if current > floor + 0.01:
+                        # Step one notch toward the nominal width, never below
+                        # the customer / board manufacturing floor.
+                        stepped = max(floor, round(current - (current - floor) * 0.7, 2))
+                        candidate[net] = stepped
+                changed = {k: v for k, v in candidate.items()
+                           if k not in relax or abs(v - relax[k]) >= 0.01}
+                if not changed:
+                    break
+                relax = candidate
+                triggered = True
+                # Clone the active constraints (preserving caller-supplied
+                # electrical fields) and narrow only the blocked nets' routing
+                # widths; uncongested nets keep their IPC widening untouched.
+                cs_relaxed = copy.deepcopy(cs)
+                _ipc_adaptive.apply_relax_to_constraints(cs_relaxed, relax)
+                _pf_kwargs = dict(pf_kwargs)
+                _pf_kwargs["constraints"] = cs_relaxed
+                _tracks, _vias, _unrouted, _pf_stats = run_pathfinder_routing(**_pf_kwargs)
+                if len(_unrouted) < best_unrouted:
+                    best_unrouted = len(_unrouted)
+                    cs, tracks, vias, unrouted, pf_stats = (
+                        cs_relaxed, _tracks, _vias, _unrouted, _pf_stats
+                    )
+                    if best_unrouted == 0:
+                        break
+                else:
+                    # No improvement: stop relaxing further nets, keep best result.
+                    break
+            adaptive_relax_report = _ipc_adaptive.relaxation_report(
+                rounds=(0 if not triggered else _round + 1),
+                relax=relax, best_unrouted=best_unrouted,
+                elapsed_sec=time.perf_counter() - _t_relax, triggered=triggered,
+            )
         prog.set_stage_pct(100.0, "routing done")
 
         result = RouteResult(
@@ -257,6 +353,7 @@ class RoutingEngine:
                 board, result, scfg,
                 constraints=cs, fpc_mode=self.config.fpc_mode,
                 baseline_drc=result.drc_report if drc_current else None,
+                enable_diff_skew=(self.config.diff_length_match is not False),
             )
             result.telemetry["post_smooth"] = smooth_report.as_dict()
             prog.set_stage_pct(70.0, "final legalization")
@@ -270,10 +367,22 @@ class RoutingEngine:
         if HUMAN_CLEAN_ENABLED:
             result, hc_report = apply_human_clean(board, result, enabled=True)
             result.telemetry["human_clean"] = hc_report
-        if HUMAN_DIFF_ENABLED:
+        hd_report: Optional[dict] = None
+        if is_human_diff_enabled(self.config.diff_length_match):
             result, hd_report = apply_human_diff(
                 board, result, enabled=True, constraints=cs)
             result.telemetry["human_diff"] = hd_report
+        smooth_diff_skew = (result.telemetry.get("post_smooth") or {}).get("diff_skew")
+        smooth_diff_active = isinstance(smooth_diff_skew, dict) and (
+            int(smooth_diff_skew.get("pairs", 0) or 0) > 0
+            or int(smooth_diff_skew.get("trombones", 0) or 0) > 0
+            or bool(smooth_diff_skew.get("reverted", False))
+        )
+        if hd_report is not None or smooth_diff_active:
+            result.telemetry["diff_length_match"] = summarize_diff_telemetry(
+                hd_report,
+                smooth_diff_skew if isinstance(smooth_diff_skew, dict) else None,
+            )
         if bus_iron_enabled():
             result, hbi_report = apply_human_bus_iron(board, result, enabled_flag=True)
             result.telemetry["human_bus_iron"] = hbi_report
@@ -317,8 +426,21 @@ class RoutingEngine:
             "corner_style": self.config.corner_style,
             "speed_mode": speed_mode,
             "dfm_safe": bool(self.config.dfm_safe),
+            "keep_manual_routes": bool(self.config.keep_manual_routes),
+            "manual_locked_tracks": len(board.fixed_tracks) if self.config.keep_manual_routes else 0,
+            "manual_locked_vias": len(board.fixed_vias) if self.config.keep_manual_routes else 0,
             "dfm": dfm_report,
         })
+        if adaptive_relax_report is not None:
+            result.telemetry["ipc_adaptive_relax"] = adaptive_relax_report
+        if adaptive_report is not None:
+            hr_info = (pf_stats or {}).get("human_route") if isinstance(pf_stats, dict) else None
+            hr_tiers = (hr_info or {}).get("tiers") if isinstance(hr_info, dict) else None
+            if isinstance(hr_tiers, dict):
+                adaptive_report["neckdown_count"] = int(hr_tiers.get("neckdown_tasks", 0) or 0)
+                adaptive_report["neckdown_segments"] = int(hr_tiers.get("neckdown_segments", 0) or 0)
+                adaptive_report["bga_fields_count"] = len((hr_info or {}).get("bga_fields") or [])
+            result.telemetry["adaptive_width"] = adaptive_report
         self.bus.emit_complete(result)
         prog.finish("routing complete")
         return result

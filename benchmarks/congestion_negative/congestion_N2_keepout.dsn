@@ -1,0 +1,28 @@
+(pcb congestion_negative_2layer
+  (resolution mil 1000)
+  (structure
+    (layer TopLayer (type signal))
+    (layer BottomLayer (type signal))
+    (boundary (path 0 0 0 900 900 900 900 0 0 0))
+    (rule (clear 8.0) (width 40))
+    (via via0)
+    (keepout "wall_top" (polygon 300 100 300 800 600 800 600 100))
+  )
+  (library
+    (padstack pad100 (shape (circle 100 0 0)))
+    (image R
+      (pin pad100 1 0 0)
+    )
+    (padstack via0 (shape (circle 24 0 0)))
+  )
+  (placement
+    (component R (place R1 100 200 front 0))
+    (component R (place C1 800 200 front 0))
+    (component R (place R2 100 700 front 0))
+    (component R (place C2 800 700 front 0))
+  )
+  (network
+    (net N1 (pins R1-1 C1-1))
+    (net N2 (pins R2-1 C2-1))
+  )
+)

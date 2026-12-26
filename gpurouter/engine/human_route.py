@@ -40,6 +40,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 from ..core.constraints import POWER_LIKE_ROLES, normalize_role
+from ..gpu import vram_arena as _vram_arena
 from ..core.ir import BoardIR, TrackSeg
 from ..io.ses_io import simplify_polyline
 from .human_common import categorise_nets
@@ -489,15 +490,55 @@ def task_tier(cls: str, role: str, span: float, net_max_span: float) -> str:
     return TRUNK_TIER if span >= TRUNK_SPAN_FRACTION * max(net_max_span, 0.0) else BRANCH_TIER
 
 
+def classify_net_width_mil(
+    net_name: str,
+    constraints: Any,
+    board: BoardIR,
+    base_neck_w: float,
+    plan: Optional[TierPlan] = None,
+    max_safe_width: float = MAX_TIER_WIDTH_MIL,
+) -> float:
+    """Resolve the clamped routing target width (mil) for ``net_name``.
+
+    Honors explicit per-net IPC-2152 / adaptive target widths stored in
+    ``constraints.net_width_mil`` (clamped to ``[track_width_min, max_safe_width]``),
+    falling back to the tier plan or ``base_neck_w``.
+    """
+    lo = max(float(board.rules.track_width_min), 1.0)
+    hi = max(lo, min(float(max_safe_width), MAX_TIER_WIDTH_MIL))
+    per_net_w = getattr(constraints, "net_width_mil", None) or {}
+    raw = per_net_w.get(net_name)
+    if raw is not None:
+        try:
+            val = float(raw)
+        except (TypeError, ValueError):
+            val = 0.0
+        if math.isfinite(val) and val > 0.0:
+            per_net = getattr(constraints, "per_net", {}) or {}
+            nc = per_net.get(net_name)
+            floor = max(lo, float(getattr(nc, "min_width_mil", 0.0) or 0.0)) if nc is not None else lo
+            return float(round(_clamp(max(val, floor), lo, hi), 4))
+    if plan is not None:
+        per_net = getattr(constraints, "per_net", {}) or {}
+        nc = per_net.get(net_name)
+        role = normalize_role(getattr(nc, "role", "signal") or "signal") if nc is not None else "signal"
+        cls = net_classes(board, constraints).get(net_name, "signal")
+        return float(round(_clamp(plan.width_of(task_tier(cls, role, 1.0, 1.0)), lo, hi), 4))
+    return float(round(_clamp(base_neck_w, lo, hi), 4))
+
+
 def assign_task_widths(tasks: Sequence[Any], net_tasks_map: Dict[str, List[int]],
                        board: BoardIR, constraints: Any, plan: TierPlan) -> Dict[str, Any]:
     """Write the tier width into ``ConnTask.neck_w`` (in place).
 
     Returns ``{"width": {cid: w}, "neck": {cid: w}, "tier": {cid: name},
-    "customer_min": [cid...]}``.  The BGA neck of a task is the learned class
-    neck (never above the skeleton width) and never above the task width.
+    "customer_min": [cid...]}``.  When ``constraints.net_width_mil`` provides
+    an explicit per-net IPC-2152 width it is honored (clamped within
+    ``[track_width_min, MAX_TIER_WIDTH_MIL]``) while preserving automatic
+    BGA/fine-pitch neck-down and conflict fallback.
     """
     per_net = getattr(constraints, "per_net", {}) or {}
+    explicit_net_widths = getattr(constraints, "net_width_mil", None) or {}
     classes = net_classes(board, constraints)
     lo = float(board.rules.track_width_min)
     width: Dict[int, float] = {}
@@ -511,9 +552,18 @@ def assign_task_widths(tasks: Sequence[Any], net_tasks_map: Dict[str, List[int]]
         spans = {cid: float(tasks[cid].span_mil) for cid in cids}
         max_span = max(spans.values()) if spans else 0.0
         floor = max(lo, float(getattr(nc, "min_width_mil", 0.0) or 0.0)) if nc is not None else lo
+        raw_explicit = explicit_net_widths.get(net)
+        explicit_w: Optional[float] = None
+        if raw_explicit is not None:
+            try:
+                cand_w = float(raw_explicit)
+                if math.isfinite(cand_w) and cand_w > 0.0:
+                    explicit_w = _clamp(max(cand_w, floor), max(lo, 1.0), MAX_TIER_WIDTH_MIL)
+            except (TypeError, ValueError):
+                explicit_w = None
         for cid in cids:
             tier = task_tier(cls, role, spans[cid], max_span)
-            w = plan.width_of(tier)
+            w = explicit_w if explicit_w is not None else plan.width_of(tier)
             if floor > w + 1e-9:
                 # An explicit customer minimum beats a learned / default tier.
                 w = min(floor, MAX_TIER_WIDTH_MIL)
@@ -532,6 +582,12 @@ def setup_true_width(sfield: Any, tasks: Sequence[Any], net_tasks_map: Dict[str,
     """``GPUROUTER_TRUE_WIDTH`` entry point: tier widths on the tasks + tier grids."""
     plan = plan_tiers(sfield.board, base_neck_w, rules)
     info = assign_task_widths(tasks, net_tasks_map, sfield.board, constraints, plan)
+    # Wave 6 automatic VRAM guard: the setup hook runs right before TierContext
+    # builds its dilated bit-slice masks.  It is a pure no-op when the switch
+    # is OFF, and on GPU it only arms the low-VRAM streaming levers when the
+    # estimated dilation peak exceeds the safety fraction of free VRAM.
+    if sfield.ctx.use_gpu:
+        _vram_arena.maybe_arm_auto_guard(sfield.nl, sfield.ny, sfield.nx, sfield.ctx.xp)
     ctx = TierContext(sfield, base_neck_w, bga_fields(sfield.board))
     ctx.install(info["width"], info["neck"], info["tier"],
                 net_of={cid: t.net for cid, t in enumerate(tasks)})
@@ -796,6 +852,10 @@ class TierContext:
         self.neck_by_cid: Dict[int, float] = {}
         self.skeleton: set = set()
         # Tier 0 is the untouched base field and always exists.
+        try:
+            self._tier_cap = max(1, min(MAX_TIERS, int(os.environ.get("GPUROUTER_VRAM_TIER_CAP", str(MAX_TIERS)))))
+        except (TypeError, ValueError):
+            self._tier_cap = MAX_TIERS
         self.ks: List[int] = [0]
         self.neck_dev: Dict[int, Any] = {0: sfield.static_neck_dev}
         self.hard_dev: Dict[int, Any] = {0: sfield.hard_perm_dev}
@@ -850,7 +910,7 @@ class TierContext:
         if need in self.ks:
             self.k_by_width[key] = need
             return need
-        if len(self.ks) < MAX_TIERS + 1 or need > max(self.ks):
+        if len(self.ks) < self._tier_cap + 1 or need > max(self.ks):
             self.ks.append(need)
             self.ks.sort()
             self._build(need)
@@ -869,7 +929,7 @@ class TierContext:
         the narrower one, so a task is never routed on a mask smaller than the
         one its width needs.  The base field is never merged away.
         """
-        while len(self.ks) > MAX_TIERS + 1:
+        while len(self.ks) > self._tier_cap + 1:
             wide = [i for i in range(len(self.ks) - 1) if self.ks[i] > 0]
             i = min(wide, key=lambda j: (self.ks[j + 1] - self.ks[j], self.ks[j]))
             lo, hi = self.ks[i], self.ks[i + 1]
@@ -891,6 +951,8 @@ class TierContext:
         xp = self.xp
         nl, ny, nx = self.nl, self.ny, self.nx
         in_bga = xp.asarray(self.in_bga) if self.boxes else None
+        if _vram_arena.TRIM_ENABLED:
+            _vram_arena.trim(xp)
         hard = dilate_binary_xp(xp, sf.hard_perm_dev, k)
         if in_bga is not None:
             hard = xp.where(in_bga[None, :, :], sf.hard_perm_dev, hard)
@@ -927,6 +989,12 @@ class TierContext:
             for li, ys_d, xs_d, _cnts in entries:
                 by_layer[int(li)].append((str(net), ys_d, xs_d))
         in_bga = getattr(self, "_in_bga_dev", None)
+        # Explicit opt-in low-VRAM budget for giant boards: keep at most this
+        # many dilated bit-slice chunks alive on the device at once, moving
+        # finished chunks to the host so transient peak stays bounded.
+        chunk_budget = getattr(_vram_arena, "DILATE_CHUNK_BUDGET", 0)
+        stream_host = getattr(_vram_arena, "DILATE_STREAM_HOST", False)
+        pending_host: List[Tuple[str, int, Any, Any, Any]] = []
         for li, items in by_layer.items():
             for start in range(0, len(items), 64):
                 chunk = items[start:start + 64]
@@ -935,6 +1003,8 @@ class TierContext:
                 packed = xp.zeros((ny, nx), dtype=dtype)
                 for bit, (_net, ys, xs) in enumerate(chunk):
                     packed[ys, xs] |= dtype(1) << dtype(bit)
+                if _vram_arena.TRIM_ENABLED:
+                    _vram_arena.trim(xp)
                 grown = dilate_binary_xp(xp, packed, k)
                 if in_bga is not None:
                     # Inside a BGA field the tier mask is the skeleton mask.
@@ -946,14 +1016,49 @@ class TierContext:
                         .transpose(2, 0, 1))
                     bits = [(net, planes[bit]) for bit, (net, _ys, _xs) in enumerate(chunk)]
                 else:
-                    bits = [(net, (grown >> dtype(bit)) & dtype(1)) for bit, (net, _ys, _xs) in enumerate(chunk)]
+                    if _vram_arena.TRIM_ENABLED:
+                        _vram_arena.trim(xp)
+                    bits = []
+                    for bit, (net, _ys, _xs) in enumerate(chunk):
+                        sel = (grown >> dtype(bit)) & dtype(1)
+                        if stream_host:
+                            yy, xx = xp.nonzero(sel != 0)
+                            yy_h, xx_h = yy.get(), xx.get()
+                            del sel, yy, xx
+                            bits.append((net, (yy_h, xx_h)))
+                        else:
+                            bits.append((net, sel))
                 for net, sel in bits:
+                    if stream_host and xp is not np:
+                        yy, xx = sel
+                        if not yy.size:
+                            continue
+                        if chunk_budget > 0:
+                            pending_host.append((net, li, yy, xx, np.ones((int(yy.size),), dtype=np.int16)))
+                        else:
+                            stamps.setdefault(net, []).append((
+                                li, xp.asarray(yy), xp.asarray(xx),
+                                xp.ones((int(yy.size),), dtype=xp.int16),
+                            ))
+                        continue
                     yy, xx = xp.nonzero(sel != 0)
                     if int(yy.size):
-                        stamps.setdefault(net, []).append((
+                        entry = (
                             li, yy.astype(xp.int32), xx.astype(xp.int32),
                             xp.ones((int(yy.size),), dtype=xp.int16),
-                        ))
+                        )
+                        if chunk_budget > 0 and xp is not np:
+                            pending_host.append((net, li, entry[1].get(), entry[2].get(), entry[3].get()))
+                        else:
+                            stamps.setdefault(net, []).append(entry)
+                del grown, packed
+                if chunk_budget > 0 and xp is not np:
+                    _vram_arena.trim(xp)
+        if pending_host:
+            for net, li, yy, xx, ones in pending_host:
+                stamps.setdefault(net, []).append((
+                    li, xp.asarray(yy), xp.asarray(xx), xp.asarray(ones),
+                ))
         return stamps
 
     # -- per-task views used by the pathfinder hooks -------------------------
@@ -1240,6 +1345,8 @@ class TierContext:
         out["width_tasks"] = dict(self.stats["width_tasks"])
         out["mask_cells"] = dict(self.stats["mask_cells"])
         out["dilation_cells"] = dict(self.stats["dilation_cells"])
+        out["neckdown_count"] = int(self.stats.get("neckdown_tasks", 0) or 0)
+        out["bga_fields_count"] = len(self.boxes)
         return out
 
 

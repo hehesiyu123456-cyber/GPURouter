@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gpurouter"
-version = "2.0.0b0"
+version = "2.1.0b0"
 description = "GPU-Accelerated Multi-Width PCB Autorouter Microkernel"
 readme = "README.md"
 requires-python = ">=3.11"

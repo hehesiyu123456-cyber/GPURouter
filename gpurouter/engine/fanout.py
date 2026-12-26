@@ -536,7 +536,7 @@ def plan_board_fanout(
         sibling_index = _build_sibling_index(cpads)
 
         # 1. Enclosed inner pads / thermal EPs / power bars -> Via-in-Pad (when board >= 2 layers)
-        if nl >= 2:
+        if nl >= 2 and os.environ.get("GPUROUTER_FAST_PROBE_FANOUT", "0") != "1":
             for p in cpads:
                 if not p.net or not p.is_smd:
                     continue
@@ -599,6 +599,8 @@ def plan_board_fanout(
         # 2. Fine-pitch perimeter SMD pads -> exact neck-down outward escape stubs
         for p in cpads:
             if not p.net or not p.is_smd or plan.anchors[p.pad_id].escaped:
+                continue
+            if os.environ.get("GPUROUTER_FAST_PROBE_FANOUT", "0") == "1":
                 continue
             pl = p.layers[0]
             tree = layer_pad_trees[pl]

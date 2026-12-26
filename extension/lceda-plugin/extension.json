@@ -3,7 +3,7 @@
   "uuid": "a7f3c9e21b4d486fa05c7d3e9b128f64",
   "displayName": "GPURouter 布线桥接",
   "description": "一键导出当前板到 GPURouter GPU 引擎，布线完成后自动写回画布并重建铺铜",
-  "version": "2.0.0-beta",
+  "version": "2.1.0-beta",
   "publisher": "GPURouter",
   "engines": {
     "eda": "~3.2.0"

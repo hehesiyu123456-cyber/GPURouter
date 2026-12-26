@@ -110,7 +110,8 @@ def _segs(tracks, vias):
 
 def _stable_stats(stats):
     out = copy.deepcopy(stats)
-    out.pop("elapsed_sec", None)
+    for k in ("elapsed_sec", "conflicts_remaining", "hotspots", "iters_run", "probe_timed_out", "skipped_manual_pairs"):
+        out.pop(k, None)
     for row in out.get("pathfinder_iters", []):
         row.pop("sec", None)
     return out

@@ -30,7 +30,7 @@ from gpurouter.ui_server import (
     WorkbenchServer,
 )
 
-REAL_BOARD = Path(os.environ.get("GPUROUTER_TEST_BOARD", "__missing_board__.json"))
+REAL_BOARD = Path(os.environ.get("GPUROUTER_TEST_BOARD", r"D:\功放\.tmp\B7r.json"))
 TEST_BETA_CODE = "GPUR-TEST-TEST-TEST"
 
 
@@ -211,7 +211,7 @@ class CanvasApiTests(unittest.TestCase):
     def test_06_preload_missing_board_is_rejected(self) -> None:
         if not REAL_BOARD.is_file():
             # 「失败预载不清缓存」依赖 setUpClass 已用真实板成功建立预载缓存；
-            # 板不在（外部测试板缺失）时缓存本就是 None，前提不
+            # 板不在（本机无 D:\功放\.tmp\B7r.json）时缓存本就是 None，前提不
             # 成立，与 test_01/02/05 一致按缺板跳过；板在时照常真跑。
             self.skipTest(f"缺少真实测试板 {REAL_BOARD}，预载缓存未建立")
         self.assertFalse(self.server.set_preloaded_board(str(self.tmp_dir / "nope.json")))

@@ -42,6 +42,19 @@ interface EdaHost {
   sys_Window?: { getViewportSize(): { width: number; height: number } | null };
   dmt_Project?: { getCurrentProjectInfo(): Promise<ProjectInfo | null> };
   dmt_SelectControl?: { getCurrentDocumentInfo(): Promise<DocumentInfo | null> };
+  dmt_EditorControl?: {
+    zoomToRegion?(left: number, right: number, top: number, bottom: number, tabId?: string): Promise<boolean> | boolean;
+    zoomToSelectedPrimitives?(tabId?: string): Promise<boolean> | boolean;
+  };
+  pcb_SelectControl?: {
+    clearSelected?(): Promise<unknown> | unknown;
+    doSelectPrimitives?(primitiveIds: string | string[]): Promise<boolean> | boolean;
+    getAllSelectedPrimitives_PrimitiveId?(): Promise<string[]> | string[];
+  };
+  pcb_PrimitiveComponent?: {
+    getAll?(layer?: number, primitiveLock?: boolean): Promise<Array<Record<string, any>>>;
+    getAllPrimitiveId?(): Promise<string[]>;
+  };
   pcb_ManufactureData?: { getDsnFile(fileName?: string): Promise<File | null> };
   pcb_Document?: {
     clearRouting(scope?: string): Promise<unknown>;
@@ -89,7 +102,7 @@ type Json = Record<string, any>;
 
 declare const eda: EdaHost | undefined;
 
-const VERSION = "2.0.0-beta";
+const VERSION = "2.1.0-beta";
 const BASE_DEFAULT = "http://127.0.0.1:8765";
 const PANEL_IFRAME = "/iframe/panel.html";
 const PANEL_IFRAME_ID = "gpurouter-panel";
@@ -288,10 +301,133 @@ async function exportDsnNative(): Promise<{ name: string; dsnText: string }> {
   return { name: String(file.name || "board.dsn"), dsnText: text };
 }
 
-async function applySesNative(sesText: string): Promise<Json> {
+interface SesApplyOptions {
+  keepManualRoutes?: boolean;
+  expectedManualCopper?: boolean;
+  manualPreserved?: boolean;
+  manualLockWarning?: string;
+  dsnText?: string;
+  skipAutoSnapshot?: boolean;
+}
+
+interface SesValidationResult {
+  ok: boolean;
+  reason: string;
+  wires: number;
+  vias: number;
+  totalCopper: number;
+  dsnManualCopper: number;
+}
+
+function countDsnManualCopper(dsnText: string): number {
+  const src = String(dsnText || "");
+  if (!src) return 0;
+  const match = /\(\s*wiring\b/i.exec(src);
+  if (!match) return 0;
+  const tail = src.slice(match.index);
+  const wires = (tail.match(/\(\s*wire\b/gi) || []).length;
+  const vias = (tail.match(/\(\s*via\b/gi) || []).length;
+  return wires + vias;
+}
+
+function countSesCopper(sesText: string): { wires: number; vias: number } {
+  const src = String(sesText || "");
+  if (!src) return { wires: 0, vias: 0 };
+  const wires = (src.match(/\(\s*(?:wire|path)\b/gi) || []).length;
+  const vias = (src.match(/\(\s*via\b/gi) || []).length;
+  return { wires, vias };
+}
+
+function validateSesBeforeApply(sesText: string, opts?: SesApplyOptions): SesValidationResult {
+  const src = String(sesText || "").trim();
+  const options = opts || {};
+  const keepManual = options.keepManualRoutes !== false;
+  const dsnManual = countDsnManualCopper(options.dsnText || "");
+  const emptyRes = (reason: string, wires = 0, vias = 0): SesValidationResult => ({
+    ok: false, reason, wires, vias, totalCopper: wires + vias, dsnManualCopper: dsnManual,
+  });
+
+  if (!src || src.length < 20) {
+    return emptyRes("SES 文件为空或过短，已阻止清空画布以保护现有走线。");
+  }
+  if (!/\(\s*routes\b/i.test(src) || !/\(\s*network_out\b/i.test(src)) {
+    return emptyRes("SES 格式异常（缺少 routes 或 network_out 段），已阻止清空画布以保护现有走线。");
+  }
+
+  const copper = countSesCopper(src);
+  const totalCopper = copper.wires + copper.vias;
+
+  if (options.manualPreserved === false) {
+    return emptyRes(
+      options.manualLockWarning || "服务端检测到人工走线未完整保留，已阻止清空画布以保护现有铜皮。",
+      copper.wires, copper.vias,
+    );
+  }
+  if (keepManual && options.manualLockWarning && options.manualPreserved !== true) {
+    return emptyRes(options.manualLockWarning, copper.wires, copper.vias);
+  }
+
+  const expectsManual = Boolean(options.expectedManualCopper) || dsnManual > 0;
+  if (keepManual && expectsManual && totalCopper === 0) {
+    return emptyRes(
+      "检测到工程原有人工走线/过孔，但待回写 SES 不含任何走线或过孔记录，已阻止 clearRouting 以防止误删。",
+      copper.wires, copper.vias,
+    );
+  }
+
+  return {
+    ok: true, reason: "", wires: copper.wires, vias: copper.vias,
+    totalCopper, dsnManualCopper: dsnManual,
+  };
+}
+
+async function captureAndSaveSnapshot(reason: string): Promise<boolean> {
+  const api = host();
+  try {
+    const proj = await resolveProject();
+    let trackCount = 0;
+    let viaCount = 0;
+    try { trackCount = (await api?.pcb_PrimitiveLine?.getAll())?.length || 0; } catch { /* ignore */ }
+    try { viaCount = (await api?.pcb_PrimitiveVia?.getAll())?.length || 0; } catch { /* ignore */ }
+    let dsnText = "";
+    try {
+      const exp = await exportDsnNative();
+      dsnText = exp.dsnText || "";
+    } catch {
+      /* ignore DSN export failure; still save copper metadata */
+    }
+    const payload: Json = {
+      board_name: proj.name || "board",
+      reason,
+      track_count: trackCount,
+      via_count: viaCount,
+    };
+    if (dsnText) payload.dsn_text = dsnText;
+    else payload.copper_json = { track_count: trackCount, via_count: viaCount };
+    const res = await apiPost("/api/snapshot/save", payload);
+    if (!res || !res.ok) {
+      logEvent("snapshot_save_warn", reason, String((res && res.message) || "save returned non-ok"));
+      return false;
+    }
+    return true;
+  } catch (error) {
+    logEvent("snapshot_save_warn", reason, messageOf(error));
+    return false;
+  }
+}
+
+async function applySesNative(sesText: string, opts?: SesApplyOptions): Promise<Json> {
   const api = host();
   if (!api?.pcb_Document?.importAutoRouteSesFile) {
     throw new Error("当前嘉立创 EDA 版本不支持 pcb_Document.importAutoRouteSesFile");
+  }
+  const check = validateSesBeforeApply(sesText, opts);
+  if (!check.ok) {
+    logEvent("push_ses_blocked", "safety_guard", check.reason);
+    throw new Error(check.reason);
+  }
+  if (!opts?.skipAutoSnapshot && api.pcb_Document.clearRouting) {
+    await captureAndSaveSnapshot("before_apply_ses");
   }
   if (api.pcb_Document.clearRouting) {
     await api.pcb_Document.clearRouting("all");
@@ -314,7 +450,143 @@ async function ripupNative(): Promise<Json> {
   if (!api?.pcb_Document?.clearRouting) {
     throw new Error("当前嘉立创 EDA 版本不支持 pcb_Document.clearRouting");
   }
+  await captureAndSaveSnapshot("before_ripup");
   await api.pcb_Document.clearRouting("all");
+  return { ok: true, cleared: true };
+}
+
+async function restoreSnapshotNative(params: Json): Promise<Json> {
+  const sesText = String(params?.ses_text || "");
+  const dsnText = String(params?.dsn_text || "");
+  const importPath = String(params?.import_path || "");
+  if (sesText.trim().length > 0) {
+    const check = validateSesBeforeApply(sesText, {
+      keepManualRoutes: false,
+      manualPreserved: typeof params.manual_preserved === "boolean" ? params.manual_preserved : undefined,
+      manualLockWarning: typeof params.manual_lock_warning === "string" ? params.manual_lock_warning : "",
+    });
+    if (!check.ok) {
+      logEvent("restore_snapshot_blocked", "safety_guard", check.reason);
+      return { ok: false, restored: false, message: check.reason };
+    }
+    const res = await applySesNative(sesText, { keepManualRoutes: false, skipAutoSnapshot: true });
+    toast("已从快照恢复走线与过孔", "info");
+    return { ...res, restored: true, mode: "ses", message: `已从快照恢复（走线 ${res.lines || 0} 条 · 过孔 ${res.vias || 0} 个）` };
+  }
+  if (dsnText.trim().length > 0 || importPath) {
+    const msg = importPath
+      ? `该快照为 DSN/铜皮备份，请通过「导入」打开：${importPath}`
+      : "该快照仅含 DSN/铜皮备份，暂未直接覆写画布以免误清。";
+    toast(msg, "warn");
+    return { ok: true, restored: false, mode: "dsn_hint", import_path: importPath, message: msg };
+  }
+  return { ok: false, restored: false, message: "快照内容为空，无法恢复。" };
+}
+
+function readDesignator(comp: Record<string, any>): string {
+  try {
+    if (typeof comp?.getState_Designator === "function") return String(comp.getState_Designator() || "").trim();
+  } catch { /* ignore */ }
+  return String(comp?.designator || comp?.Designator || comp?.name || "").trim();
+}
+
+function readPrimitiveId(comp: Record<string, any>): string {
+  try {
+    if (typeof comp?.getState_PrimitiveId === "function") return String(comp.getState_PrimitiveId() || "").trim();
+  } catch { /* ignore */ }
+  return String(comp?.primitiveId || comp?.id || "").trim();
+}
+
+async function locateBottleneckNative(params: Json): Promise<Json> {
+  const api = host();
+  const x0 = Number(params.x0_mil);
+  const y0 = Number(params.y0_mil);
+  const x1 = Number(params.x1_mil);
+  const y1 = Number(params.y1_mil);
+  const hasBox = Number.isFinite(x0) && Number.isFinite(y0) && Number.isFinite(x1) && Number.isFinite(y1);
+  const left = hasBox ? Math.min(x0, x1) : 0;
+  const right = hasBox ? Math.max(x0, x1) : 0;
+  const bottom = hasBox ? Math.min(y0, y1) : 0;
+  const top = hasBox ? Math.max(y0, y1) : 0;
+  const cx = hasBox ? 0.5 * (left + right) : 0;
+  const cy = hasBox ? 0.5 * (bottom + top) : 0;
+  const pad = 100;
+  const rawComps = Array.isArray(params.components) ? params.components : [];
+  const wanted = rawComps
+    .map((c) => String(c || "").trim().toUpperCase())
+    .filter((c) => c.length > 0);
+  const wantedSet = new Set(wanted);
+  const label = String(params.label || "").trim();
+
+  let selectedCount = 0;
+  const selectedComps: string[] = [];
+  if (wantedSet.size > 0 && api?.pcb_PrimitiveComponent?.getAll && api?.pcb_SelectControl?.doSelectPrimitives) {
+    try {
+      const allComps = await api.pcb_PrimitiveComponent.getAll();
+      const matchedIds: string[] = [];
+      for (const comp of Array.isArray(allComps) ? allComps : []) {
+        const des = readDesignator(comp);
+        if (!des || !wantedSet.has(des.toUpperCase())) continue;
+        const pid = readPrimitiveId(comp);
+        if (pid) {
+          matchedIds.push(pid);
+          if (selectedComps.indexOf(des) < 0) selectedComps.push(des);
+        }
+      }
+      if (matchedIds.length > 0) {
+        try {
+          if (typeof api.pcb_SelectControl.clearSelected === "function") {
+            await api.pcb_SelectControl.clearSelected();
+          }
+        } catch { /* ignore */ }
+        await api.pcb_SelectControl.doSelectPrimitives(matchedIds);
+        selectedCount = matchedIds.length;
+      }
+    } catch { /* feature-detected fallback */ }
+  }
+
+  let zoomed = false;
+  if (hasBox && typeof api?.dmt_EditorControl?.zoomToRegion === "function") {
+    try {
+      const ok = await api.dmt_EditorControl.zoomToRegion(left - pad, right + pad, top + pad, bottom - pad);
+      zoomed = ok !== false;
+    } catch { /* fallback below */ }
+  }
+  if (!zoomed && selectedCount > 0 && typeof api?.dmt_EditorControl?.zoomToSelectedPrimitives === "function") {
+    try {
+      const ok = await api.dmt_EditorControl.zoomToSelectedPrimitives();
+      zoomed = ok !== false;
+    } catch { /* ignore */ }
+  }
+
+  const compText = (selectedComps.length > 0 ? selectedComps : rawComps.map((c) => String(c || "").trim()).filter(Boolean)).join(" / ");
+  const coordText = hasBox ? `(${Math.round(cx)}, ${Math.round(cy)}) mil` : "";
+  const msgParts = ["GPURouter 堵点定位:"];
+  if (compText) msgParts.push(compText);
+  if (coordText) msgParts.push(coordText);
+  if (!compText && !coordText && label) msgParts.push(label);
+  const message = msgParts.join(" ");
+  toast(message, "info");
+  logEvent("locate_bottleneck", zoomed ? "zoomed" : "toast_only", `${message}; selected=${selectedCount}`);
+  return {
+    ok: true,
+    located: true,
+    zoomed,
+    selected_count: selectedCount,
+    selected_components: selectedComps,
+    center_mil: hasBox ? [Math.round(cx * 10) / 10, Math.round(cy * 10) / 10] : null,
+    message,
+  };
+}
+
+async function clearBottlenecksNative(): Promise<Json> {
+  const api = host();
+  try {
+    if (typeof api?.pcb_SelectControl?.clearSelected === "function") {
+      await api.pcb_SelectControl.clearSelected();
+    }
+  } catch { /* ignore */ }
+  toast("GPURouter 已清除堵点高亮", "info");
   return { ok: true, cleared: true };
 }
 
@@ -332,12 +604,33 @@ async function executeBridgeCommand(cmd: Json): Promise<void> {
       return;
     }
     if (name === "push_ses") {
-      const res = await applySesNative(String(params.ses_text || ""));
+      const res = await applySesNative(String(params.ses_text || ""), {
+        keepManualRoutes: params.keep_manual_routes !== false,
+        expectedManualCopper: Boolean(params.expected_manual_copper),
+        manualPreserved: typeof params.manual_preserved === "boolean" ? params.manual_preserved : undefined,
+        manualLockWarning: typeof params.manual_lock_warning === "string" ? params.manual_lock_warning : "",
+        dsnText: typeof params.dsn_text === "string" ? params.dsn_text : "",
+      });
       await apiPost("/api/plugin/reply", { req_id: reqId, ...res });
       return;
     }
     if (name === "ripup") {
       const res = await ripupNative();
+      await apiPost("/api/plugin/reply", { req_id: reqId, ...res });
+      return;
+    }
+    if (name === "locate_bottleneck") {
+      const res = await locateBottleneckNative(params);
+      await apiPost("/api/plugin/reply", { req_id: reqId, ...res });
+      return;
+    }
+    if (name === "clear_bottlenecks") {
+      const res = await clearBottlenecksNative();
+      await apiPost("/api/plugin/reply", { req_id: reqId, ...res });
+      return;
+    }
+    if (name === "restore_snapshot") {
+      const res = await restoreSnapshotNative(params);
       await apiPost("/api/plugin/reply", { req_id: reqId, ...res });
       return;
     }
@@ -537,6 +830,7 @@ export async function route(): Promise<Json> {
       speed_mode: "quality",
       corner_style: "45",
       dfm_safe: true,
+      keep_manual_routes: true,
       max_iters: 12,
       rule_overrides: overrides,
     });
@@ -562,7 +856,11 @@ export async function route(): Promise<Json> {
     }
 
     const sesText = await apiGetText(`/api/download/${encodeURIComponent(jobId)}.ses`);
-    const pushed = await applySesNative(sesText);
+    const pushed = await applySesNative(sesText, {
+      keepManualRoutes: true,
+      manualPreserved: typeof snapshot.manual_preserved === "boolean" ? snapshot.manual_preserved : undefined,
+      manualLockWarning: typeof snapshot.manual_lock_warning === "string" ? snapshot.manual_lock_warning : "",
+    });
 
     dialog([
       `布线完成：${jobId.slice(0, 8)}`,
@@ -607,4 +905,4 @@ export function deactivate(): Json {
   return { ok: true };
 }
 
-export { dfmSafe, route, openSidebar, openPanel, openMcpAccess, about };
+export { dfmSafe, route, openSidebar, openPanel, openMcpAccess, about, validateSesBeforeApply, restoreSnapshotNative, captureAndSaveSnapshot };

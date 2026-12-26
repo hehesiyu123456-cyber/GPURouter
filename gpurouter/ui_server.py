@@ -251,6 +251,20 @@ class JobState:
     #: S5-6 DFM-Safe floor lock + dual-speed mode.
     dfm_safe: bool = True
     speed_mode: str = "quality"
+    #: v2.1 P0-3 Keep-Manual-Routes.
+    keep_manual_routes: bool = True
+    #: v2.1 Adaptive per-net trace widths (IPC-2152) & diff-pair length matching.
+    adaptive_width: bool = False
+    copper_oz: float = 1.0
+    temp_rise_c: float = 10.0
+    per_net_widths_mil: Optional[Dict[str, float]] = None
+    diff_length_match: Optional[bool] = None
+    adaptive_width_stats: Optional[Dict[str, Any]] = None
+    diff_match_stats: Optional[Dict[str, Any]] = None
+    manual_locked_tracks: int = 0
+    manual_locked_vias: int = 0
+    manual_preserved: Optional[bool] = None
+    manual_lock_warning: str = ""
     post_smooth: bool = True
     #: S6-1 e2e escape hatch for a broken monotone guard; defaults unchanged.
     final_legalize: bool = True
@@ -872,7 +886,8 @@ class PluginBridgeHub:
 
     The extension polls ``POST /api/plugin/heartbeat`` every ~1.2 s with the
     currently open PCB document metadata and picks up any queued commands
-    (``pull_dsn``, ``push_ses``, ``ripup``).  Results come back on
+    (``pull_dsn``, ``push_ses``, ``ripup``, ``locate_bottleneck``,
+    ``clear_bottlenecks``, ``restore_snapshot``).  Results come back on
     ``POST /api/plugin/reply`` and unblock the waiting HTTP handler.
     """
 
@@ -1008,6 +1023,11 @@ class WorkbenchServer(ThreadingHTTPServer):
         self._uploads_lock = threading.Lock()
         self._route_lock = threading.Lock()
         self._active_job_id: Optional[str] = None
+        self._probe_lock = threading.Lock()
+        self._probe_status: Dict[str, Any] = {"state": "idle", "report": None, "error": ""}
+        #: v2.1 pure-local snapshot / report directory overrides (tests set these).
+        self.snapshots_dir: Optional[Path] = None
+        self.reports_dir: Optional[Path] = None
         self.jobs_started = 0
         self.jobs_rejected = 0
         # Telemetry-only context: never allocates device memory, so it is safe
@@ -1027,6 +1047,24 @@ class WorkbenchServer(ThreadingHTTPServer):
         self.plugin_bridge = PluginBridgeHub()
         #: Optional desktop sidebar window controller (registered by sidebar_app).
         self.window_controller: Optional[Any] = None
+        #: In-app GitHub Release updater cache & download state (read-only GET only).
+        self.ui_prefs_path: Optional[Path] = None
+        self.update_cache_ttl_sec: float = 1800.0
+        self._update_lock = threading.Lock()
+        self._update_cache: Optional[Dict[str, Any]] = None
+        self._update_cache_at: float = 0.0
+        self._update_state: Dict[str, Any] = {
+            "state": "idle",
+            "progress_pct": 0.0,
+            "downloaded_bytes": 0,
+            "total_bytes": 0,
+            "latest_version": "",
+            "release_url": "",
+            "verified": False,
+            "path": "",
+            "error": "",
+        }
+        self._update_thread: Optional[threading.Thread] = None
 
     # -- job table ---------------------------------------------------------
 
@@ -1484,6 +1522,12 @@ def _run_routing_job(server: WorkbenchServer, job: JobState) -> None:
             corner_style=job.corner_style,
             dfm_safe=job.dfm_safe,
             speed_mode=job.speed_mode,
+            keep_manual_routes=job.keep_manual_routes,
+            adaptive_width=job.adaptive_width,
+            copper_oz=job.copper_oz,
+            temp_rise_c=job.temp_rise_c,
+            per_net_widths_mil=job.per_net_widths_mil,
+            diff_length_match=job.diff_length_match,
             final_legalize=job.final_legalize,
         )
         bus = create_default_bus()
@@ -1491,7 +1535,12 @@ def _run_routing_job(server: WorkbenchServer, job: JobState) -> None:
         engine = RoutingEngine(config=cfg, license_policy=policy, plugin_bus=bus,
                                progress=job.progress)
 
-        board = engine.bus.load_board(job.board_path)
+        from .io import load_easyeda_json as _load_easyeda_json
+        from .io.dsn_io import load_dsn as _load_dsn
+        if str(job.board_path).lower().endswith(".dsn"):
+            board = _load_dsn(job.board_path, keep_existing_wiring=job.keep_manual_routes)
+        else:
+            board = _load_easyeda_json(job.board_path, keep_locked_copper=job.keep_manual_routes)
         with job.lock:
             job.board = board
         append_log_event(job, "info", _board_log_line(board))
@@ -1513,13 +1562,35 @@ def _run_routing_job(server: WorkbenchServer, job: JobState) -> None:
             job.result = result
 
         ses_path = job.job_dir / "routed.ses"
-        ses_stats = export_ses(str(ses_path), board, result)
+        ses_stats = export_ses(
+            str(ses_path),
+            board,
+            result,
+            include_fixed=bool(job.keep_manual_routes and (board.fixed_tracks or board.fixed_vias)),
+        )
 
         # Independent audit: re-import the emitted file and re-run the referee.
         audit_result, ses_warnings = load_ses(str(ses_path), board)
         audit_report = check_board_drc(board, audit_result, include_fixed=False)
 
+        manual_locked_tracks = len(board.fixed_tracks) if job.keep_manual_routes else 0
+        manual_locked_vias = len(board.fixed_vias) if job.keep_manual_routes else 0
+        manual_preserved: Optional[bool] = None
+        manual_lock_warning = ""
+        if job.keep_manual_routes and (manual_locked_tracks or manual_locked_vias):
+            from .engine.manual_lock import verify_manual_preserved
+
+            mver = verify_manual_preserved(board.fixed_tracks, board.fixed_vias, audit_result, board=board)
+            manual_preserved = bool(mver.get("ok", False))
+            if not manual_preserved:
+                manual_lock_warning = (
+                    f"检测到人工走线/过孔未完整保留（走线 {mver.get('tracks_preserved', 0)}/{manual_locked_tracks}"
+                    f" · 过孔 {mver.get('vias_preserved', 0)}/{manual_locked_vias}），已拦截自动清线回写。"
+                )
+
         routing_stats = dict(result.telemetry.get("routing", {}) or {})
+        adaptive_stats = result.telemetry.get("adaptive_width")
+        diff_stats = result.telemetry.get("diff_length_match")
         # S6 result statistics for the sidebar's result KPIs (the old page read
         # `s.drc.vias`, which `_drc_payload` never carried, so vias never showed).
         result_stats = {
@@ -1541,9 +1612,21 @@ def _run_routing_job(server: WorkbenchServer, job: JobState) -> None:
                 "prefer_gpu": job.prefer_gpu,
                 "strict_legalize": True,
                 "run_exact_drc": True,
+                "adaptive_width": bool(job.adaptive_width),
+                "copper_oz": job.copper_oz,
+                "temp_rise_c": job.temp_rise_c,
+                "diff_length_match": job.diff_length_match,
             },
             "preset": job.preset,
             "preset_env": dict(job.preset_env),
+            "adaptive_width_enabled": bool(job.adaptive_width),
+            "diff_length_match_enabled": job.diff_length_match,
+            "adaptive_width_stats": adaptive_stats,
+            "diff_length_match_stats": diff_stats,
+            "manual_locked_tracks": manual_locked_tracks,
+            "manual_locked_vias": manual_locked_vias,
+            "manual_preserved": manual_preserved,
+            "manual_lock_warning": manual_lock_warning,
             "license": {
                 "tier": policy.capabilities().tier_name,
                 "max_layers": policy.capabilities().max_layers,
@@ -1571,12 +1654,30 @@ def _run_routing_job(server: WorkbenchServer, job: JobState) -> None:
             job.unrouted_pairs = len(result.unrouted_pairs)
             job.drc = _drc_payload(audit_report, ses_warnings=len(ses_warnings))
             job.result_stats = result_stats
+            job.adaptive_width_stats = adaptive_stats
+            job.diff_match_stats = diff_stats
+            job.manual_locked_tracks = manual_locked_tracks
+            job.manual_locked_vias = manual_locked_vias
+            job.manual_preserved = manual_preserved
+            job.manual_lock_warning = manual_lock_warning
             job.ses_path = ses_path
             job.report_path = report_path
             job.state = "done"
             job.stage = "done"
             job.finished_at = time.time()
         _flush_narrator()
+        try:
+            drc_obj = job.drc or {}
+            if (
+                drc_obj.get("clearance_error") == 0
+                and drc_obj.get("dangling_copper") == 0
+                and drc_obj.get("warnings") == 0
+            ):
+                from .updater import record_route_success
+
+                record_route_success(getattr(server, "ui_prefs_path", None))
+        except Exception:  # noqa: BLE001 - UI preference must never break a job
+            pass
         append_log_event(job, "ok", _done_log_line(
             job.completion_pct, result_stats, job.drc,
             len(ses_warnings), job.elapsed_sec()))
@@ -1899,6 +2000,24 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
         if route == "/api/dfm":
             self._handle_dfm(parsed.query)
             return
+        if route == "/api/rules/ipc":
+            self._handle_rules_ipc(parsed.query)
+            return
+        if route == "/api/probe/status":
+            self._handle_probe_status()
+            return
+        if route == "/api/snapshot/list":
+            self._handle_snapshot_list(parsed.query)
+            return
+        if route == "/api/update/check":
+            self._handle_update_check(parsed.query)
+            return
+        if route == "/api/update/status":
+            self._handle_update_status()
+            return
+        if route == "/api/star/status":
+            self._handle_star_status()
+            return
         if route == "/api/lceda/status":
             self._handle_lceda_status()
             return
@@ -1913,17 +2032,13 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
             return
         self._send_json({"ok": False, "message": f"未知路径：{route}"}, HTTPStatus.NOT_FOUND)
 
-    # -- S5-6 DFM-Safe ----------------------------------------------------
+    # -- S5-6 DFM-Safe + v2.1 IPC-2152 ------------------------------------
     def _handle_dfm(self, query: str) -> None:
-        """`GET /api/dfm?board_path=...` — factory-floor audit for one board.
-
-        Returns the tier, the floor table, every rule that is BELOW the floor,
-        measured geometry (min pad gap / min pad feature) and the one-click
-        recommendations.  Never mutates anything.
-        """
+        """`GET /api/dfm?board_path=...&copper_oz=1&temp_rise_c=10` — factory-floor audit + IPC-2152 rules."""
         from .dfm_rules import audit_board
         from .io import load_easyeda_json
         from .io.dsn_io import load_dsn
+        from .rules.ipc_width import compute_electrical_rules
 
         params = parse_qs(query or "")
         raw = (params.get("board_path") or [""])[0]
@@ -1931,6 +2046,11 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": False, "message": "缺少 board_path 参数"},
                             HTTPStatus.BAD_REQUEST)
             return
+        try:
+            copper_oz = float((params.get("copper_oz") or ["1.0"])[0] or 1.0)
+            temp_rise_c = float((params.get("temp_rise_c") or ["10.0"])[0] or 10.0)
+        except (TypeError, ValueError):
+            copper_oz, temp_rise_c = 1.0, 10.0
         path = Path(raw).expanduser()
         if not path.is_file():
             self._send_json({"ok": False, "message": f"板卡文件不存在：{path}"},
@@ -1943,11 +2063,574 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
                 else load_easyeda_json(str(path))
             )
             rep = audit_board(board).as_dict()
+            ipc_rules = compute_electrical_rules(board, copper_oz=copper_oz, temp_rise_c=temp_rise_c)
         except Exception as exc:  # noqa: BLE001 - report, never crash the server
             self._send_json({"ok": False, "message": f"DFM 体检失败：{exc}"},
                             HTTPStatus.INTERNAL_SERVER_ERROR)
             return
-        self._send_json({"ok": True, "board_path": str(path), "dfm": rep})
+        self._send_json({"ok": True, "board_path": str(path), "dfm": rep, "ipc_rules": ipc_rules})
+
+    def _handle_rules_ipc(self, query: str) -> None:
+        """`GET /api/rules/ipc?board_path=...&copper_oz=1&temp_rise_c=10` — IPC-2152 auto rules."""
+        from .io import load_easyeda_json
+        from .io.dsn_io import load_dsn
+        from .rules.ipc_width import compute_electrical_rules
+
+        params = parse_qs(query or "")
+        raw = (params.get("board_path") or [""])[0]
+        if not raw:
+            self._send_json({"ok": False, "message": "缺少 board_path 参数"}, HTTPStatus.BAD_REQUEST)
+            return
+        try:
+            copper_oz = float((params.get("copper_oz") or ["1.0"])[0] or 1.0)
+            temp_rise_c = float((params.get("temp_rise_c") or ["10.0"])[0] or 10.0)
+        except (TypeError, ValueError):
+            self._send_json({"ok": False, "message": "copper_oz / temp_rise_c 必须为数字"}, HTTPStatus.BAD_REQUEST)
+            return
+        path = Path(raw).expanduser()
+        if not path.is_file():
+            self._send_json({"ok": False, "message": f"板卡文件不存在：{path}"}, HTTPStatus.NOT_FOUND)
+            return
+        try:
+            board = load_dsn(str(path)) if path.suffix.lower() == ".dsn" else load_easyeda_json(str(path))
+            ipc_rules = compute_electrical_rules(board, copper_oz=copper_oz, temp_rise_c=temp_rise_c)
+        except Exception as exc:  # noqa: BLE001
+            self._send_json({"ok": False, "message": f"IPC-2152 规则计算失败：{exc}"}, HTTPStatus.INTERNAL_SERVER_ERROR)
+            return
+        self._send_json({"ok": True, "board_path": str(path), "ipc_rules": ipc_rules})
+
+    def _handle_probe_status(self) -> None:
+        """`GET /api/probe/status` — latest 10s fast probe status & report."""
+        with self.app._probe_lock:
+            snap = dict(self.app._probe_status)
+        self._send_json({"ok": True, **snap})
+
+    # -- v2.1 GitHub Release updater & Star card endpoints ----------------
+    def _handle_update_check(self, query: str) -> None:
+        """`GET /api/update/check[?force=1]` — cached (30m) read-only release check."""
+        from . import __version__
+        from .updater import check_for_update, load_ui_prefs
+
+        params = parse_qs(query or "")
+        force = (params.get("force") or ["0"])[0].strip() in ("1", "true", "yes")
+        now = time.monotonic()
+        with self.app._update_lock:
+            cached = self.app._update_cache
+            cache_age = now - self.app._update_cache_at
+        if not force and cached is not None and cache_age < float(self.app.update_cache_ttl_sec):
+            result = dict(cached)
+            from_cache = True
+        else:
+            result = check_for_update(current_version=__version__)
+            with self.app._update_lock:
+                # Never cache transient network errors for 30 min.
+                if result.get("error") is None:
+                    self.app._update_cache = dict(result)
+                    self.app._update_cache_at = now
+            from_cache = False
+        prefs = load_ui_prefs(getattr(self.app, "ui_prefs_path", None))
+        dismissed_ver = str(prefs.get("dismissed_update_version") or "").strip()
+        latest_ver = str(result.get("latest_version") or "").strip()
+        dismissed = bool(dismissed_ver and latest_ver and dismissed_ver == latest_ver)
+        self._send_json({
+            "ok": True,
+            "cached": from_cache,
+            "dismissed": dismissed,
+            "dismissed_update_version": dismissed_ver,
+            **result,
+        })
+
+    def _handle_update_status(self) -> None:
+        """`GET /api/update/status` — live download / SHA-256 / launch state."""
+        with self.app._update_lock:
+            snap = dict(self.app._update_state)
+        self._send_json({"ok": True, **snap})
+
+    def _handle_update_start(self) -> None:
+        """`POST /api/update/start` — background download + SHA-256 + optional launch."""
+        from .updater import (
+            download_and_verify_installer,
+            is_allowed_github_url,
+            launch_installer_upgrade,
+        )
+
+        data = self._read_json()
+        if data is None:
+            return
+        with self.app._update_lock:
+            cached = dict(self.app._update_cache) if self.app._update_cache else {}
+            cur_state = str(self.app._update_state.get("state") or "idle")
+        if cur_state in ("downloading", "verifying", "launching"):
+            self._send_json(
+                {"ok": False, "message": "更新正在进行中，请稍候。"},
+                HTTPStatus.CONFLICT,
+            )
+            return
+
+        installer_url = str(data.get("installer_url") or cached.get("installer_url") or "").strip()
+        installer_name = str(data.get("installer_name") or cached.get("installer_name") or "").strip()
+        sha256_url_raw = data.get("sha256_url") if "sha256_url" in data else cached.get("sha256_url")
+        sha256_url = str(sha256_url_raw).strip() if sha256_url_raw else None
+        latest_version = str(data.get("latest_version") or cached.get("latest_version") or "").strip()
+        release_url = str(data.get("release_url") or cached.get("release_url") or "").strip()
+        auto_launch = bool(data.get("auto_launch", True))
+        dry_run = bool(data.get("dry_run", False))
+
+        if not installer_url or not is_allowed_github_url(installer_url):
+            self._send_json(
+                {"ok": False, "message": "拒绝非 HTTPS 或非 GitHub 域名下载地址。"},
+                HTTPStatus.BAD_REQUEST,
+            )
+            return
+        if sha256_url and not is_allowed_github_url(sha256_url):
+            self._send_json(
+                {"ok": False, "message": "拒绝非 HTTPS 或非 GitHub 域名校验地址。"},
+                HTTPStatus.BAD_REQUEST,
+            )
+            return
+        if not installer_name:
+            installer_name = installer_url.split("?")[0].rsplit("/", 1)[-1] or "GPURouter-Setup.exe"
+
+        with self.app._update_lock:
+            self.app._update_state = {
+                "state": "downloading",
+                "progress_pct": 0.0,
+                "downloaded_bytes": 0,
+                "total_bytes": int(cached.get("installer_size") or 0),
+                "latest_version": latest_version,
+                "release_url": release_url,
+                "verified": False,
+                "path": "",
+                "error": "",
+            }
+
+        def _worker() -> None:
+            def _on_progress(done_bytes: int, total_bytes: int, pct: float) -> None:
+                with self.app._update_lock:
+                    self.app._update_state["downloaded_bytes"] = int(done_bytes)
+                    if total_bytes > 0:
+                        self.app._update_state["total_bytes"] = int(total_bytes)
+                    self.app._update_state["progress_pct"] = float(pct)
+                    if sha256_url and total_bytes > 0 and done_bytes >= total_bytes:
+                        self.app._update_state["state"] = "verifying"
+
+            try:
+                dl = download_and_verify_installer(
+                    installer_url=installer_url,
+                    installer_name=installer_name,
+                    sha256_url=sha256_url,
+                    progress_cb=_on_progress,
+                )
+                with self.app._update_lock:
+                    self.app._update_state["state"] = "verifying" if sha256_url else "ready"
+                    self.app._update_state["progress_pct"] = 100.0
+                    self.app._update_state["verified"] = bool(dl.get("verified"))
+                    self.app._update_state["path"] = str(dl.get("path") or "")
+                if auto_launch:
+                    with self.app._update_lock:
+                        self.app._update_state["state"] = "launching"
+                    launch_installer_upgrade(dl["path"], dry_run=dry_run)
+                else:
+                    with self.app._update_lock:
+                        self.app._update_state["state"] = "ready"
+            except Exception as exc:  # noqa: BLE001
+                with self.app._update_lock:
+                    self.app._update_state["state"] = "error"
+                    self.app._update_state["error"] = str(exc)[:300]
+
+        th = threading.Thread(target=_worker, name="gpurouter-updater", daemon=True)
+        with self.app._update_lock:
+            self.app._update_thread = th
+        th.start()
+        self._send_json({"ok": True, "started": True, "state": "downloading", "latest_version": latest_version})
+
+    def _handle_update_dismiss(self) -> None:
+        """`POST /api/update/dismiss` — remember dismissed release version."""
+        from .updater import dismiss_update_version
+
+        data = self._read_json()
+        if data is None:
+            return
+        with self.app._update_lock:
+            cached_ver = str((self.app._update_cache or {}).get("latest_version") or "")
+        version = str(data.get("version") or cached_ver).strip()
+        if not version:
+            self._send_json({"ok": False, "message": "缺少 version 参数"}, HTTPStatus.BAD_REQUEST)
+            return
+        prefs = dismiss_update_version(version, getattr(self.app, "ui_prefs_path", None))
+        self._send_json({"ok": True, "dismissed_update_version": prefs["dismissed_update_version"]})
+
+    def _handle_star_status(self) -> None:
+        """`GET /api/star/status` — whether to display the non-intrusive Star card."""
+        from .updater import REPO_WEB_URL, load_ui_prefs, should_show_star_prompt
+
+        prefs = load_ui_prefs(getattr(self.app, "ui_prefs_path", None))
+        self._send_json({
+            "ok": True,
+            "show_prompt": should_show_star_prompt(prefs),
+            "repo_url": REPO_WEB_URL,
+            "successful_routes_count": int(prefs.get("successful_routes_count", 0)),
+            "star_clicked": bool(prefs.get("star_clicked", False)),
+            "star_dismissed": bool(prefs.get("star_dismissed", False)),
+            "star_snooze_until": float(prefs.get("star_snooze_until", 0.0)),
+        })
+
+    def _handle_star_action(self) -> None:
+        """`POST /api/star/action` — handle open / later / dismiss."""
+        from .updater import REPO_WEB_URL, apply_star_action, should_show_star_prompt
+
+        data = self._read_json()
+        if data is None:
+            return
+        action = str(data.get("action") or "").strip().lower()
+        try:
+            prefs = apply_star_action(action, getattr(self.app, "ui_prefs_path", None))
+        except ValueError as exc:
+            self._send_json({"ok": False, "message": str(exc)}, HTTPStatus.BAD_REQUEST)
+            return
+        self._send_json({
+            "ok": True,
+            "action": action,
+            "repo_url": REPO_WEB_URL,
+            "show_prompt": should_show_star_prompt(prefs),
+            "successful_routes_count": int(prefs.get("successful_routes_count", 0)),
+            "star_clicked": bool(prefs.get("star_clicked", False)),
+            "star_dismissed": bool(prefs.get("star_dismissed", False)),
+            "star_snooze_until": float(prefs.get("star_snooze_until", 0.0)),
+        })
+
+    def _handle_probe(self) -> None:
+        """`POST /api/probe` — 10-second fast layout probe + congestion bottlenecks."""
+        from .diagnostics.congestion_probe import run_fast_probe
+        from .io import load_easyeda_json
+        from .io.dsn_io import load_dsn
+
+        data = self._read_json()
+        if data is None:
+            return
+        board_path = self._resolve_input(data, "board_path", "board_upload_id")
+        if isinstance(board_path, str):
+            self._send_json({"ok": False, "message": board_path}, HTTPStatus.BAD_REQUEST)
+            return
+        if board_path is None:
+            self._send_json({"ok": False, "message": "缺少板卡文件：请提供 board_path 或 board_upload_id。"}, HTTPStatus.BAD_REQUEST)
+            return
+        try:
+            time_budget_s = float(data.get("time_budget_s", 10.0) or 10.0)
+        except (TypeError, ValueError):
+            time_budget_s = 10.0
+        time_budget_s = max(2.0, min(60.0, time_budget_s))
+        keep_manual = bool(data.get("keep_manual_routes", True))
+        prefer_gpu = bool(data.get("prefer_gpu", not self.app.force_cpu))
+        if self.app.force_cpu:
+            prefer_gpu = False
+        raw_pitch = data.get("pitch_mil")
+        pitch_mil = float(raw_pitch) if raw_pitch not in (None, "", 0) else None
+
+        with self.app._probe_lock:
+            self.app._probe_status = {"state": "running", "report": None, "error": ""}
+        try:
+            if str(board_path).lower().endswith(".dsn"):
+                board = load_dsn(str(board_path), keep_existing_wiring=keep_manual)
+            else:
+                board = load_easyeda_json(str(board_path), keep_locked_copper=keep_manual)
+            report = run_fast_probe(
+                board=board,
+                time_budget_s=time_budget_s,
+                pitch_mil=pitch_mil,
+                prefer_gpu=prefer_gpu,
+                keep_manual_routes=keep_manual,
+            )
+            payload = report.as_dict()
+            with self.app._probe_lock:
+                self.app._probe_status = {"state": "done", "report": payload, "error": ""}
+        except Exception as exc:  # noqa: BLE001
+            with self.app._probe_lock:
+                self.app._probe_status = {"state": "error", "report": None, "error": str(exc)}
+            self._send_json({"ok": False, "message": f"快探失败：{exc}"}, HTTPStatus.INTERNAL_SERVER_ERROR)
+            return
+        self._send_json({"ok": True, "probe": payload})
+
+    def _handle_probe_locate(self) -> None:
+        """`POST /api/probe/locate` — locate & highlight a congestion bottleneck on EasyEDA canvas."""
+        data = self._read_json()
+        if data is None:
+            return
+
+        def _opt_float(key: str) -> Optional[float]:
+            raw = data.get(key)
+            if raw is None or raw == "":
+                return None
+            try:
+                val = float(raw)
+            except (TypeError, ValueError):
+                return None
+            return val if (val == val and abs(val) != float("inf")) else None
+
+        x0 = _opt_float("x0_mil")
+        y0 = _opt_float("y0_mil")
+        x1 = _opt_float("x1_mil")
+        y1 = _opt_float("y1_mil")
+        raw_comps = data.get("components")
+        if isinstance(raw_comps, (list, tuple)):
+            components = [str(c).strip() for c in raw_comps if str(c or "").strip()][:12]
+        elif isinstance(raw_comps, str) and raw_comps.strip():
+            components = [c.strip() for c in re.split(r"[,/;\s]+", raw_comps) if c.strip()][:12]
+        else:
+            components = []
+        label = str(data.get("label") or "").strip()[:160]
+
+        has_box = None not in (x0, y0, x1, y1)
+        center_mil: Optional[List[float]] = None
+        if has_box:
+            assert x0 is not None and y0 is not None and x1 is not None and y1 is not None
+            cx = 0.5 * (x0 + x1)
+            cy = 0.5 * (y0 + y1)
+            center_mil = [round(cx, 1), round(cy, 1)]
+        comp_label = " / ".join(components)
+        coord_parts = []
+        if comp_label:
+            coord_parts.append(comp_label)
+        if center_mil is not None:
+            coord_parts.append(f"({round(center_mil[0])}, {round(center_mil[1])}) mil")
+        elif label:
+            coord_parts.append(label)
+        coord_text = " ".join(coord_parts) if coord_parts else "(未指定坐标)"
+
+        payload: Dict[str, Any] = {
+            "x0_mil": x0,
+            "y0_mil": y0,
+            "x1_mil": x1,
+            "y1_mil": y1,
+            "center_mil": center_mil,
+            "label": label or coord_text,
+            "components": components,
+        }
+        if not self.app.plugin_bridge.is_connected():
+            self._send_json({
+                "ok": True,
+                "connected": False,
+                "dispatched": False,
+                "coord_text": coord_text,
+                "payload": payload,
+                "message": f"未连接嘉立创，已复制坐标：{coord_text}",
+            })
+            return
+
+        reply = self.app.plugin_bridge.dispatch("locate_bottleneck", payload, timeout_sec=5.0)
+        ok_dispatched = bool(reply.get("ok"))
+        self._send_json({
+            "ok": True,
+            "connected": True,
+            "dispatched": ok_dispatched,
+            "coord_text": coord_text,
+            "payload": payload,
+            "bridge": reply,
+            "message": (
+                f"已发送至嘉立创画布定位：{coord_text}"
+                if ok_dispatched
+                else f"未完成画布定位，已复制坐标：{coord_text}"
+            ),
+        })
+
+    def _handle_probe_clear(self) -> None:
+        """`POST /api/probe/clear` — clear bottleneck highlight/selection in EasyEDA Pro."""
+        if not self.app.plugin_bridge.is_connected():
+            self._send_json({
+                "ok": True,
+                "connected": False,
+                "dispatched": False,
+                "message": "未连接嘉立创",
+            })
+            return
+        reply = self.app.plugin_bridge.dispatch("clear_bottlenecks", {}, timeout_sec=5.0)
+        self._send_json({
+            "ok": True,
+            "connected": True,
+            "dispatched": bool(reply.get("ok")),
+            "bridge": reply,
+            "message": "已发送清除堵点高亮指令" if reply.get("ok") else str(reply.get("message") or "清除失败"),
+        })
+
+    # -- v2.1 pre-route snapshots & delivery report ------------------------
+    def _handle_snapshot_save(self) -> None:
+        """`POST /api/snapshot/save` — persist a pure-local pre-route/pre-ripup snapshot."""
+        from .snapshots import save_snapshot
+
+        data = self._read_json(limit=MAX_UPLOAD_BYTES)
+        if data is None:
+            return
+        board_name = str(data.get("board_name") or data.get("project") or "board").strip() or "board"
+        reason = str(data.get("reason") or "before_route").strip() or "before_route"
+        dsn_text = str(data.get("dsn_text") or "")
+        ses_text = str(data.get("ses_text") or "")
+        copper_json = data.get("copper_json")
+        track_count = data.get("track_count")
+        via_count = data.get("via_count")
+        try:
+            tc_val = int(track_count) if track_count is not None else None
+            vc_val = int(via_count) if via_count is not None else None
+            summary = save_snapshot(
+                board_name=board_name,
+                reason=reason,
+                dsn_text=dsn_text,
+                ses_text=ses_text,
+                copper_json=copper_json,
+                track_count=tc_val,
+                via_count=vc_val,
+                snapshots_dir=self.app.snapshots_dir,
+            )
+        except Exception as exc:  # noqa: BLE001
+            self._send_json({"ok": False, "message": f"保存快照失败：{exc}"}, HTTPStatus.BAD_REQUEST)
+            return
+        self._send_json({"ok": True, "snapshot": summary})
+
+    def _handle_snapshot_list(self, query: str = "") -> None:
+        """`GET /api/snapshot/list` — return sanitized local snapshot summaries."""
+        from .snapshots import list_snapshots
+
+        params = urllib.parse.parse_qs(query or "", keep_blank_values=True)
+        board_name = (params.get("board_name") or [""])[0].strip() or None
+        items = list_snapshots(snapshots_dir=self.app.snapshots_dir, board_name=board_name)
+        self._send_json({"ok": True, "snapshots": items, "count": len(items)})
+
+    def _handle_snapshot_restore(self) -> None:
+        """`POST /api/snapshot/restore` — restore latest/specified snapshot via bridge or return import path."""
+        from .snapshots import load_snapshot
+
+        data = self._read_json()
+        if data is None:
+            return
+        snapshot_id = str(data.get("snapshot_id") or data.get("id") or "").strip() or None
+        board_name = str(data.get("board_name") or data.get("project") or "").strip() or None
+        try:
+            snap = load_snapshot(
+                snapshot_id=snapshot_id,
+                snapshots_dir=self.app.snapshots_dir,
+                board_name=board_name,
+            )
+        except ValueError as exc:
+            self._send_json({"ok": False, "message": str(exc)}, HTTPStatus.BAD_REQUEST)
+            return
+        if snap is None:
+            self._send_json({
+                "ok": False,
+                "message": "暂无可恢复的本地快照（请先在连接嘉立创的情况下执行一次布线或清线）。",
+            }, HTTPStatus.NOT_FOUND)
+            return
+
+        summary = snap.get("summary") or {}
+        restore_payload: Dict[str, Any] = {
+            "snapshot_id": summary.get("id"),
+            "board_name": summary.get("board_name"),
+            "format": summary.get("format"),
+            "import_path": summary.get("import_path") or "",
+            "ses_text": str(snap.get("ses_text") or ""),
+            "dsn_text": str(snap.get("dsn_text") or ""),
+            "copper_json": snap.get("copper_json"),
+            "track_count": int(summary.get("track_count") or 0),
+            "via_count": int(summary.get("via_count") or 0),
+        }
+        if not self.app.plugin_bridge.is_connected():
+            imp = summary.get("import_path") or ""
+            self._send_json({
+                "ok": True,
+                "connected": False,
+                "dispatched": False,
+                "snapshot": summary,
+                "import_path": imp,
+                "message": (
+                    f"未连接嘉立创 EDA，可手动导入快照文件：{imp}"
+                    if imp
+                    else "未连接嘉立创 EDA，已定位本地快照。"
+                ),
+            })
+            return
+
+        reply = self.app.plugin_bridge.dispatch("restore_snapshot", restore_payload, timeout_sec=30.0)
+        ok_dispatched = bool(reply.get("ok"))
+        self._send_json({
+            "ok": ok_dispatched,
+            "connected": True,
+            "dispatched": ok_dispatched,
+            "snapshot": summary,
+            "import_path": summary.get("import_path") or "",
+            "bridge": reply,
+            "message": str(
+                reply.get("message")
+                or ("已下发恢复快照指令至嘉立创画布" if ok_dispatched else "恢复快照失败")
+            ),
+        })
+
+    def _handle_report_export(self) -> None:
+        """`POST /api/report/export` — export offline HTML + Markdown delivery report."""
+        from .report_export import export_delivery_report
+
+        data = self._read_json()
+        if data is None:
+            return
+        job_id = str(data.get("job_id") or self.app.last_job_id or "").strip()
+        board_name = str(data.get("board_name") or data.get("project") or "").strip()
+        open_folder = bool(data.get("open_folder", False))
+
+        job_report: Optional[Dict[str, Any]] = None
+        default_out: Optional[Path] = self.app.reports_dir
+        job = self.app.get_job(job_id) if job_id else None
+        if job is not None:
+            if job.report_path and Path(job.report_path).is_file():
+                try:
+                    loaded = json.loads(Path(job.report_path).read_text(encoding="utf-8"))
+                    if isinstance(loaded, dict):
+                        job_report = loaded
+                except (OSError, ValueError):
+                    job_report = None
+            if job_report is None:
+                with job.lock:
+                    job_report = {
+                        "job_id": job.job_id,
+                        "preset": job.preset,
+                        "elapsed_sec": job.elapsed_sec(),
+                        "completion_pct": job.completion_pct,
+                        "routed_tasks": job.routed_tasks,
+                        "total_tasks": job.total_tasks,
+                        "result": job.result_stats,
+                        "drc": job.drc,
+                        "adaptive_width_stats": job.adaptive_width_stats,
+                        "diff_length_match_stats": job.diff_match_stats,
+                        "manual_locked_tracks": job.manual_locked_tracks,
+                        "manual_locked_vias": job.manual_locked_vias,
+                        "manual_preserved": job.manual_preserved,
+                        "manual_lock_warning": job.manual_lock_warning,
+                    }
+            if default_out is None and job.job_dir and Path(job.job_dir).is_dir():
+                default_out = Path(job.job_dir)
+        elif isinstance(data.get("job_report"), dict):
+            job_report = dict(data["job_report"])
+
+        raw_out = str(data.get("output_dir") or "").strip()
+        target_out: Optional[Path] = Path(raw_out).expanduser() if raw_out else default_out
+
+        probe_report: Optional[Dict[str, Any]] = None
+        if isinstance(data.get("probe_report"), dict):
+            probe_report = dict(data["probe_report"])
+        else:
+            with self.app._probe_lock:
+                pr = self.app._probe_status.get("report")
+                if isinstance(pr, dict):
+                    probe_report = dict(pr)
+
+        try:
+            exported = export_delivery_report(
+                job_report=job_report,
+                probe_report=probe_report,
+                output_dir=target_out,
+                board_name=board_name,
+                open_folder=open_folder,
+            )
+        except Exception as exc:  # noqa: BLE001
+            self._send_json({"ok": False, "message": f"导出交付报告失败：{exc}"}, HTTPStatus.INTERNAL_SERVER_ERROR)
+            return
+        self._send_json(exported)
 
     # -- S5-5 嘉立创 EDA bridge -------------------------------------------
     def _handle_lceda_status(self) -> None:
@@ -2288,8 +2971,21 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
         if self.app.plugin_bridge.is_connected():
             try:
                 ses_text = Path(ses_path).read_text(encoding="utf-8", errors="replace")
+                push_params: Dict[str, Any] = {
+                    "project": project,
+                    "ses_text": ses_text,
+                    "keep_manual_routes": bool(getattr(job, "keep_manual_routes", True)),
+                    "expected_manual_copper": bool(
+                        (getattr(job, "manual_locked_tracks", 0) or 0)
+                        + (getattr(job, "manual_locked_vias", 0) or 0)
+                    ),
+                }
+                if getattr(job, "manual_preserved", None) is not None:
+                    push_params["manual_preserved"] = bool(job.manual_preserved)
+                if getattr(job, "manual_lock_warning", ""):
+                    push_params["manual_lock_warning"] = str(job.manual_lock_warning)
                 rep = self.app.plugin_bridge.dispatch(
-                    "push_ses", {"project": project, "ses_text": ses_text}, timeout_sec=35.0
+                    "push_ses", push_params, timeout_sec=35.0
                 )
                 if not rep.get("ok"):
                     raise RuntimeError(str(rep.get("message") or rep.get("error") or "扩展回写失败"))
@@ -2493,6 +3189,16 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
                 "beta_gate": self.app.beta_gate,
                 "preset": job.preset,
                 "preset_env": dict(job.preset_env),
+                "adaptive_width_enabled": bool(job.adaptive_width),
+                "diff_length_match_enabled": job.diff_length_match,
+                "adaptive_width_stats": job.adaptive_width_stats,
+                "diff_length_match_stats": job.diff_match_stats,
+                "adaptive_width": job.adaptive_width_stats,
+                "diff_length_match": job.diff_match_stats,
+                "manual_locked_tracks": job.manual_locked_tracks,
+                "manual_locked_vias": job.manual_locked_vias,
+                "manual_preserved": job.manual_preserved,
+                "manual_lock_warning": job.manual_lock_warning,
             }
             if job.progress is not None:
                 payload["progress"] = job.progress.as_dict()
@@ -2640,6 +3346,33 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
             return
         if route == "/api/upload":
             self._handle_upload()
+            return
+        if route == "/api/probe":
+            self._handle_probe()
+            return
+        if route == "/api/probe/locate":
+            self._handle_probe_locate()
+            return
+        if route == "/api/probe/clear":
+            self._handle_probe_clear()
+            return
+        if route == "/api/snapshot/save":
+            self._handle_snapshot_save()
+            return
+        if route == "/api/snapshot/restore":
+            self._handle_snapshot_restore()
+            return
+        if route == "/api/report/export":
+            self._handle_report_export()
+            return
+        if route == "/api/update/start":
+            self._handle_update_start()
+            return
+        if route == "/api/update/dismiss":
+            self._handle_update_dismiss()
+            return
+        if route == "/api/star/action":
+            self._handle_star_action()
             return
         if route == "/api/route":
             from .gpu_gate import check_nvidia_gate
@@ -2889,6 +3622,7 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
                             HTTPStatus.BAD_REQUEST)
             return
         dfm_safe = bool(data.get("dfm_safe", True))
+        keep_manual_routes = bool(data.get("keep_manual_routes", True))
 
         # ---- 3. Routing mode preset (reference default / humanlike P1) -----
         try:
@@ -2913,6 +3647,41 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": False, "message": str(exc)}, HTTPStatus.BAD_REQUEST)
             return
 
+        # ---- 3b. Adaptive IPC-2152 width & diff-pair length matching -------
+        raw_adaptive = data.get("adaptive_width")
+        adaptive_width = (preset != PRESET_REFERENCE) if raw_adaptive is None else bool(raw_adaptive)
+        try:
+            copper_oz = float(data.get("copper_oz", 1.0) or 1.0)
+            temp_rise_c = float(data.get("temp_rise_c", 10.0) or 10.0)
+        except (TypeError, ValueError):
+            self._send_json({"ok": False, "message": "copper_oz / temp_rise_c 必须为数字"}, HTTPStatus.BAD_REQUEST)
+            return
+        if not 0.5 <= copper_oz <= 4.0:
+            self._send_json({"ok": False, "message": "copper_oz 必须在 0.5 ~ 4.0 oz 之间"}, HTTPStatus.BAD_REQUEST)
+            return
+        if not 5.0 <= temp_rise_c <= 60.0:
+            self._send_json({"ok": False, "message": "temp_rise_c 必须在 5 ~ 60 °C 之间"}, HTTPStatus.BAD_REQUEST)
+            return
+        raw_per_net_w = data.get("per_net_widths_mil")
+        per_net_widths_mil: Optional[Dict[str, float]] = None
+        if raw_per_net_w is not None:
+            if not isinstance(raw_per_net_w, dict):
+                self._send_json({"ok": False, "message": "per_net_widths_mil 必须是 JSON 对象"}, HTTPStatus.BAD_REQUEST)
+                return
+            cleaned_nw: Dict[str, float] = {}
+            for nk, nv in raw_per_net_w.items():
+                if not isinstance(nk, str) or isinstance(nv, bool):
+                    continue
+                try:
+                    num = float(nv)
+                except (TypeError, ValueError):
+                    continue
+                if num > 0.0:
+                    cleaned_nw[nk] = num
+            per_net_widths_mil = cleaned_nw or None
+        raw_diff_match = data.get("diff_length_match")
+        diff_length_match: Optional[bool] = None if raw_diff_match is None else bool(raw_diff_match)
+
         console_log = _console_log_enabled()
         stage_tap = _ProgressStageTap() if console_log else None
         job = JobState(
@@ -2930,6 +3699,12 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
             corner_style=corner_style,
             dfm_safe=dfm_safe,
             speed_mode=speed_mode,
+            keep_manual_routes=keep_manual_routes,
+            adaptive_width=adaptive_width,
+            copper_oz=copper_oz,
+            temp_rise_c=temp_rise_c,
+            per_net_widths_mil=per_net_widths_mil,
+            diff_length_match=diff_length_match,
             post_smooth=bool(data.get("post_smooth", True)),
             final_legalize=bool(data.get("final_legalize", True)),
             progress=ProgressTracker(
@@ -2969,6 +3744,10 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
                 "prefer_gpu": prefer_gpu,
                 "preset": preset,
                 "preset_env": active_env,
+                "adaptive_width": adaptive_width,
+                "copper_oz": copper_oz,
+                "temp_rise_c": temp_rise_c,
+                "diff_length_match": diff_length_match,
                 "status_url": f"/api/status?job_id={job_id}",
             }
         )

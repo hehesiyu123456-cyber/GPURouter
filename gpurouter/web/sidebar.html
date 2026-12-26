@@ -256,10 +256,103 @@
   .results button { width: 100%; }
 
   #toast {
-    position: fixed; left: 10px; right: 10px; bottom: 14px; z-index: 5; display: none; padding: 8px 10px;
+    position: fixed; left: 10px; right: 10px; bottom: 14px; z-index: 80; display: none; padding: 8px 10px;
     background: var(--surface); color: var(--text); border: 1px solid var(--stroke-2); border-radius: 6px;
     box-shadow: 0 4px 14px rgba(0, 0, 0, .18);
   }
+
+  /* ---- Orca-style floating Star & Update cards ---- */
+  .promo-stack {
+    position: fixed; left: 10px; right: 10px; width: auto; max-width: 320px; bottom: 14px; z-index: 60;
+    display: flex; flex-direction: column; gap: 10px; pointer-events: none;
+  }
+  .promo-stack:empty { display: none; }
+  .promo-card {
+    pointer-events: auto; position: relative; border-radius: 12px; padding: 13px 14px 12px;
+    background: #FFFFFF; color: #1B1B1B; border: 1px solid #D8DCE3;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, .18), 0 2px 6px rgba(0, 0, 0, .08);
+    animation: promo-in .2s ease-out;
+  }
+  :root[data-theme="dark"] .promo-card {
+    background: #23262C; color: #F0F3F7; border: 1px solid #3A404B;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, .58), 0 2px 8px rgba(0, 0, 0, .32);
+  }
+  @keyframes promo-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  .promo-close {
+    position: absolute; top: 9px; right: 9px; width: 22px; height: 22px; padding: 0;
+    border-radius: 50%; border: 1px solid #D0D5DE; background: rgba(0, 0, 0, .04);
+    color: #6B7280; font-size: 13px; line-height: 1; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .promo-close:hover:not(:disabled) { background: rgba(0, 0, 0, .09); color: #111827; }
+  :root[data-theme="dark"] .promo-close {
+    border: 1px solid rgba(255, 255, 255, .12); background: rgba(255, 255, 255, .06); color: #9BA3B0;
+  }
+  :root[data-theme="dark"] .promo-close:hover:not(:disabled) {
+    background: rgba(255, 255, 255, .14); color: #F3F4F6;
+  }
+  .promo-head {
+    display: flex; align-items: center; gap: 7px; padding-right: 24px;
+    font-size: 13.5px; font-weight: 600; line-height: 1.35; letter-spacing: .1px;
+  }
+  .promo-star-icon { flex: none; color: #E5A910; }
+  :root[data-theme="dark"] .promo-star-icon { color: #F5C542; }
+  .promo-sub {
+    margin-top: 6px; font-size: 12.5px; font-weight: 600; line-height: 1.4;
+    color: #1F2937;
+  }
+  :root[data-theme="dark"] .promo-sub { color: #E6EAF0; }
+  .promo-body {
+    margin-top: 5px; font-size: 11.5px; line-height: 1.5; color: #525B69;
+  }
+  :root[data-theme="dark"] .promo-body { color: #A6AEBC; }
+  .promo-link {
+    display: inline-block; margin-top: 6px; padding: 0; height: auto; border: 0; background: transparent;
+    color: #0969DA; font-size: 11.5px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer;
+  }
+  .promo-link:hover:not(:disabled) { background: transparent; opacity: .85; }
+  :root[data-theme="dark"] .promo-link { color: #8FB8FF; }
+  .promo-actions {
+    display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-top: 11px;
+  }
+  .promo-btn-gold {
+    height: 31px; padding: 0 12px; border-radius: 7px; font-size: 12px; font-weight: 600;
+    background: #F6ECCB; color: #5B4713; border: 1px solid #DEC884; cursor: pointer;
+  }
+  .promo-btn-gold:hover:not(:disabled) { background: #EFE0B2; }
+  :root[data-theme="dark"] .promo-btn-gold {
+    background: #5C5338; color: #F6E7B4; border: 1px solid #7D704A;
+  }
+  :root[data-theme="dark"] .promo-btn-gold:hover:not(:disabled) { background: #6A6041; }
+  .promo-btn-muted {
+    height: 31px; padding: 0 14px; border-radius: 7px; font-size: 12px; font-weight: 500;
+    background: #E9ECF1; color: #2D3440; border: 1px solid #D0D5DE; cursor: pointer;
+  }
+  .promo-btn-muted:hover:not(:disabled) { background: #DDE2EA; }
+  :root[data-theme="dark"] .promo-btn-muted {
+    background: #353B45; color: #E2E6EC; border: 1px solid #48505E;
+  }
+  :root[data-theme="dark"] .promo-btn-muted:hover:not(:disabled) { background: #414854; }
+  .promo-btn-green {
+    width: 100%; height: 32px; margin-top: 11px; border-radius: 7px; font-size: 12.5px; font-weight: 600;
+    background: #238636; color: #FFFFFF; border: 1px solid #2EA043; cursor: pointer;
+  }
+  .promo-btn-green:hover:not(:disabled) { background: #2EA043; }
+  .promo-btn-green:active:not(:disabled) { background: #1F7A30; }
+  .promo-btn-green:disabled { background: #2C5E36; color: #D7EEDB; border-color: #2C5E36; opacity: .9; }
+  .promo-progress {
+    margin-top: 9px; height: 5px; border-radius: 99px; background: rgba(128, 128, 128, .22); overflow: hidden;
+  }
+  .promo-progress > i {
+    display: block; height: 100%; width: 0; border-radius: 99px;
+    background: #2EA043; transition: width .2s linear;
+  }
+  .promo-err {
+    margin-top: 6px; font-size: 11px; color: var(--bad); line-height: 1.4; word-break: break-word;
+  }
+  .set-tools { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 2px; }
+  .set-tools button { height: 26px; font-size: 11.5px; }
+  .set-status { grid-column: 1 / -1; font-size: 11px; color: var(--text-2); line-height: 1.35; }
 
   /* ---- collapsed fallback (only when the separate tab window is unavailable) ---- */
   #strip { display: none; }
@@ -271,6 +364,100 @@
     border: 1px solid var(--stroke-2); border-radius: 4px; font-size: 11px; letter-spacing: 1px;
   }
   body.collapsed #strip span { writing-mode: vertical-rl; }
+
+  /* ---- v2.1 fast probe / IPC-2152 cards ---- */
+  .v21-card {
+    flex: none; margin: 4px 10px; padding: 8px 9px; border-radius: 6px;
+    background: var(--surface); border: 1px solid var(--stroke-2); font-size: 11.5px; line-height: 1.45;
+  }
+  .v21-card.hidden { display: none; }
+  .v21-head { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
+  .v21-head b { flex: 1; font-size: 12px; }
+  .v21-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 3px 8px; color: var(--text-2); }
+  .v21-grid b { color: var(--text); font-variant-numeric: tabular-nums; }
+  .v21-bn-list { display: flex; flex-direction: column; gap: 5px; margin-top: 6px; max-height: 170px; overflow: auto; }
+  .v21-bn { padding: 5px 7px; border-radius: 4px; background: color-mix(in srgb, var(--bad) 8%, var(--bg)); border-left: 2px solid var(--bad); }
+  .v21-bn-head { display: flex; align-items: flex-start; gap: 6px; }
+  .v21-bn-head .coord { flex: 1; min-width: 0; }
+  .v21-loc-btn {
+    flex: none; height: 20px; padding: 0 6px; font-size: 10.5px; line-height: 18px;
+    border-radius: 3px; border: 1px solid var(--accent); color: var(--accent);
+    background: var(--accent-soft); cursor: pointer;
+  }
+  .v21-loc-btn:hover:not(:disabled) { background: var(--accent); color: var(--on-accent); }
+  .v21-bn .coord { color: var(--text-2); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+  .v21-bn .adv { color: var(--text); margin-top: 2px; }
+  .v21-runopts { flex: none; display: flex; align-items: center; gap: 8px; padding: 0 10px 4px; color: var(--text-2); font-size: 11.5px; }
+  .v21-runopts select { height: 24px; font-size: 11px; }
+  .v21-runopts label.chk { display: flex; align-items: center; gap: 4px; white-space: nowrap; cursor: pointer; }
+
+  /* ---- v2.1 copilot polish: 4 scenario cards, SVG heatmap, delta, scorecard ---- */
+  .scene-grid {
+    flex: none; display: grid; grid-template-columns: 1fr 1fr; gap: 5px;
+    padding: 6px 10px 4px;
+  }
+  .scene-card {
+    height: auto; min-height: 44px; padding: 5px 7px; border-radius: 6px;
+    border: 1px solid var(--stroke-2); background: var(--surface); color: var(--text);
+    display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px;
+    text-align: left; white-space: normal; cursor: pointer;
+  }
+  .scene-card:hover:not(:disabled) { border-color: var(--accent); background: var(--surface-hover); }
+  .scene-card.active {
+    border-color: var(--accent); background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
+  }
+  .scene-card .st { font-size: 11.5px; font-weight: 600; line-height: 1.25; color: var(--text); }
+  .scene-card .sd { font-size: 10px; line-height: 1.25; color: var(--text-2); }
+  .scene-card.active .st { color: var(--accent); }
+  .actions.compact { grid-template-columns: 1.5fr .9fr .95fr .65fr; padding: 4px 10px 4px; gap: 5px; }
+  .actions.compact button { height: 28px; padding: 0 5px; font-size: 11.5px; }
+  details.adv-rules { flex: none; margin: 0 10px 3px; }
+  details.adv-rules summary {
+    list-style: none; display: flex; align-items: center; gap: 6px; height: 25px; padding: 0 6px;
+    border-radius: 4px; color: var(--text-2); font-size: 11.5px; cursor: pointer;
+    -webkit-user-select: none; user-select: none;
+  }
+  details.adv-rules summary::-webkit-details-marker { display: none; }
+  details.adv-rules summary:hover { background: var(--hover); }
+  .adv-body {
+    display: flex; flex-direction: column; gap: 5px; padding: 6px 8px;
+    margin-top: 2px; border: 1px solid var(--stroke); border-radius: 5px;
+    background: var(--surface); font-size: 11px; color: var(--text-2);
+  }
+  .adv-row { display: flex; align-items: center; gap: 6px; }
+  .adv-row label.lbl { flex: none; min-width: 48px; }
+  .adv-row select { flex: 1; height: 24px; font-size: 11px; }
+  .adv-body label.chk { display: flex; align-items: center; gap: 5px; color: var(--text); cursor: pointer; }
+  .probe-map-wrap {
+    margin: 4px 0 6px; border: 1px solid var(--stroke); border-radius: 4px;
+    background: var(--console-bg); overflow: hidden;
+  }
+  .probe-map { display: block; width: 100%; height: 104px; }
+  .probe-map .bn-zone { cursor: pointer; }
+  .probe-map .bn-zone:hover { opacity: 0.92; }
+  .delta-bar {
+    flex: none; margin: 0 0 5px; padding: 4px 7px; border-radius: 4px;
+    background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+    font-size: 10.5px; color: var(--text); line-height: 1.35; font-variant-numeric: tabular-nums;
+  }
+  details.scorecard { margin: 2px 0 6px; }
+  details.scorecard summary {
+    list-style: none; display: flex; align-items: center; gap: 6px; height: 23px; padding: 0 4px;
+    border-radius: 4px; color: var(--text-2); font-size: 11px; cursor: pointer;
+  }
+  details.scorecard summary::-webkit-details-marker { display: none; }
+  details.scorecard summary:hover { background: var(--hover); color: var(--text); }
+  .sc-body {
+    margin-top: 3px; padding: 6px 7px; border: 1px solid var(--stroke); border-radius: 4px;
+    background: var(--console-bg); font-size: 10.5px; line-height: 1.45; color: var(--text-2);
+    max-height: 140px; overflow: auto;
+  }
+  .sc-body b { color: var(--text); }
+  .sc-sec { margin-bottom: 5px; }
+  .sc-sec:last-child { margin-bottom: 0; }
+  .foot-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-top: 5px; }
+  .foot-tools button { height: 26px; font-size: 11px; padding: 0 6px; }
 
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
@@ -334,20 +521,83 @@
     <div class="wiz-status" id="wizConnStatus">等待连接嘉立创 EDA 专业版...</div>
   </section>
 
-  <div class="actions">
-    <button id="startBtn" class="accent" disabled title="从嘉立创 EDA 拉取当前板图并开始布线"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 1.5v9l8-4.5z" fill="currentColor"/></svg>开始布线</button>
-    <button id="stopBtn" disabled title="请求安全停止：不再自动回写，引擎任务自然收尾"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="2" width="8" height="8" rx="1" fill="currentColor"/></svg>停止</button>
-    <button id="dfmBtn" class="small" disabled title="读取当前板图，按板厂工艺能力自动设置布线规则">DFM-Safe 设规则</button>
-    <button id="ripupBtn" class="small" disabled title="清除当前板图上的布线和过孔，锁定对象会保留">清线</button>
+  <div class="scene-grid" id="sceneGrid" role="group" aria-label="高速布线助手场景">
+    <button type="button" class="scene-card" data-scene="probe" title="10 秒快探布局，找出拥堵堵点并在画布定位">
+      <span class="st">🔍 10秒快探布局</span>
+      <span class="sd">验布局找堵点 · 画布定位</span>
+    </button>
+    <button type="button" class="scene-card active" data-scene="humanlike" title="总线平行熨烫 + IPC-2152 自适应线宽 + 差分等长 + 0/0/0">
+      <span class="st">⚡ 一键精布 (像人布)</span>
+      <span class="sd">总线熨烫 · 自适应 · 等长</span>
+    </button>
+    <button type="button" class="scene-card" data-scene="patch" title="保留已有人工走线和引导过孔，只补未连线">
+      <span class="st">🧩 局部补线 (锁人工)</span>
+      <span class="sd">锁走线/过孔 · 只补飞线</span>
+    </button>
+    <button type="button" class="scene-card" data-scene="speed" title="快速验证布局迭代，缩短寻路轮次">
+      <span class="st">🚀 极速初版试探</span>
+      <span class="sd">快速验证布局迭代</span>
+    </button>
   </div>
 
-  <div class="modebar">
-    <label for="modeSel">布线模式</label>
-    <select id="modeSel" title="humanlike=像人布（出厂默认含总线平行熨烫）；reference=标准参照基线">
-      <option value="humanlike" selected>像人布 · 总线平行熨烫（出厂推荐）</option>
-      <option value="reference">标准参照（回归基线）</option>
-    </select>
+  <div class="actions compact">
+    <button id="startBtn" class="accent" disabled title="从嘉立创 EDA 拉取当前板图并开始布线"><svg width="11" height="11" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 1.5v9l8-4.5z" fill="currentColor"/></svg>开始</button>
+    <button id="stopBtn" disabled title="请求安全停止：不再自动回写，引擎任务自然收尾"><svg width="10" height="10" viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="2" width="8" height="8" rx="1" fill="currentColor"/></svg>停止</button>
+    <button id="dfmBtn" disabled title="读取当前板图，按板厂工艺能力与 IPC-2152 推荐规则">DFM 体检</button>
+    <button id="ripupBtn" disabled title="自动先存快照，再清除当前板图上的布线和过孔">清线</button>
   </div>
+
+  <details class="adv-rules" id="advRules">
+    <summary><i class="chev"></i>⚙️ 高级布线规则<span class="summary-text" id="advSummary">1oz · ΔT10°C · 自适应 · 差分 · 锁人工</span></summary>
+    <div class="adv-body">
+      <div class="adv-row">
+        <label class="lbl" for="runModeSel">任务模式</label>
+        <select id="runModeSel" title="10 秒快探布局先诊断拥堵堵点；完整精布产出可制造走线">
+          <option value="full" selected>完整精布（像人布）</option>
+          <option value="probe">10 秒快探布局</option>
+        </select>
+      </div>
+      <div class="adv-row">
+        <label class="lbl" for="modeSel">布线预设</label>
+        <select id="modeSel" title="humanlike=像人布（出厂默认含总线平行熨烫）；reference=标准参照基线">
+          <option value="humanlike" selected>总线平行熨烫</option>
+          <option value="reference">标准参照基线</option>
+        </select>
+      </div>
+      <div class="adv-row">
+        <label class="lbl" for="copperOzSel">铜厚温升</label>
+        <select id="copperOzSel" title="IPC-2152 铜厚"><option value="1" selected>1oz 铜厚</option><option value="2">2oz 铜厚</option></select>
+        <select id="tempRiseSel" title="IPC-2152 允许温升"><option value="10" selected>ΔT 10°C</option><option value="20">ΔT 20°C</option></select>
+      </div>
+      <label class="chk" title="保留已有人工走线与过孔并作为硬避让障碍，其余网络自动绕开"><input type="checkbox" id="keepManualChk" checked>保留已有人工走线与引导过孔</label>
+      <label class="chk" title="按 IPC-2152 载流与受控阻抗分级计算每网线宽，并在 BGA/细间距密集区自动收窄"><input type="checkbox" id="adaptiveWidthChk" checked>自适应线宽 · IPC-2152 分级 + BGA 收窄</label>
+      <label class="chk" title="对检测到的差分对自动执行 45° 蛇形等长绕线并受 ExactDRC 门禁保护"><input type="checkbox" id="diffMatchChk" checked>差分对自动等长蛇形绕线</label>
+    </div>
+  </details>
+  <div class="v21-runopts" id="v21AppliedStats" style="display:none;color:var(--ok);font-size:10.5px;white-space:normal;line-height:1.35"></div>
+
+  <section class="v21-card hidden" id="ipcCard" aria-label="IPC-2152 自动线宽规则">
+    <div class="v21-head">
+      <b>IPC-2152 自动规则推荐</b>
+      <button class="tbtn" id="ipcCloseBtn" title="收起">收起</button>
+    </div>
+    <div class="v21-grid" id="ipcGrid"></div>
+    <div style="color:var(--text-2);font-size:10.5px;margin-top:4px" id="ipcImpNote"></div>
+  </section>
+
+  <section class="v21-card hidden" id="probeCard" aria-label="10 秒快探堵点诊断卡片">
+    <div class="v21-head">
+      <b>堵点诊断卡片</b>
+      <button class="tbtn" id="probeClearBtn" title="清除嘉立创画布上的堵点高亮与选中">清除高亮</button>
+      <button class="tbtn" id="probeCopyBtn" title="复制堵点诊断摘要">复制诊断</button>
+      <button class="tbtn" id="probeCloseBtn" title="收起">收起</button>
+    </div>
+    <div class="v21-grid" id="probeSummary"></div>
+    <div class="probe-map-wrap hidden" id="probeHeatmapWrap">
+      <svg id="probeHeatmap" class="probe-map" viewBox="0 0 280 112" role="img" aria-label="2D 堵点热力图"></svg>
+    </div>
+    <div class="v21-bn-list" id="probeBottlenecks"></div>
+  </section>
 
   <div class="gpu-block" id="gpuBlock" role="alert">
     <b>需要 NVIDIA 独立显卡（GTX / RTX）</b><br>
@@ -385,6 +635,11 @@
       <select id="themeSel"><option value="auto" selected>跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select>
       <input type="text" id="rulePath" class="wide" placeholder="规则 JSON 或约束 CSV 的路径" title="规则文件路径">
       <label class="wide"><input type="checkbox" id="autoPush" checked>完成后自动回写画布并重铺铜</label>
+      <div class="set-tools">
+        <button type="button" id="checkUpdateBtn" title="只读检查 GitHub Releases 最新版本">检查更新</button>
+        <button type="button" id="settingsStarBtn" title="打开 GitHub 仓库页面支持开源项目">⭐ 给 GPURouter 点 Star</button>
+      </div>
+      <div class="set-status" id="updateSettingsStatus"></div>
     </div>
   </details>
 
@@ -417,6 +672,7 @@
   </section>
 
   <footer class="results">
+    <div class="delta-bar hidden" id="deltaBar"></div>
     <div class="kpis">
       <div class="kpi"><span>布通率</span><b id="resRate">--</b></div>
       <div class="kpi"><span>已布线</span><b id="resTasks">--</b></div>
@@ -424,10 +680,42 @@
       <div class="kpi" title="Clearance / Dangling Copper / SES 警告"><span>DRC</span><b id="resDrc">--</b></div>
     </div>
     <div class="rnote" id="nativeDrc">尚未布线</div>
+    <details class="scorecard hidden" id="scorecardDetails">
+      <summary><i class="chev"></i>实测成绩单（线宽 / 等长 / 锁线）</summary>
+      <div class="sc-body" id="scorecardBody"></div>
+    </details>
     <button id="pushBtn" disabled title="把布线结果写回嘉立创画布并重建铺铜">回写画布 + 重铺铜</button>
+    <div class="foot-tools">
+      <button type="button" id="restoreSnapshotBtn" title="恢复上次布线或清线前自动保存的板卡快照">↩ 恢复上次快照</button>
+      <button type="button" id="exportReportBtn" title="本地导出单文件 HTML + Markdown 工程自检交付报告">📄 导出交付报告</button>
+    </div>
   </footer>
 
 </main>
+<div class="promo-stack" id="promoStack" aria-live="polite">
+  <section class="promo-card hidden" id="starCard" aria-label="喜欢 GPURouter 吗">
+    <button type="button" class="promo-close" id="starCloseBtn" title="不再提示" aria-label="关闭">×</button>
+    <div class="promo-head">
+      <svg class="promo-star-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>
+      <span>喜欢 GPURouter 吗？</span>
+    </div>
+    <div class="promo-body">GPURouter 是开源项目，如果它今天帮到了你，GitHub 星标会帮助更多硬件工程师找到它</div>
+    <div class="promo-actions">
+      <button type="button" class="promo-btn-gold" id="starOpenBtn">↗ 打开 GitHub</button>
+      <button type="button" class="promo-btn-muted" id="starLaterBtn">稍后</button>
+    </div>
+  </section>
+  <section class="promo-card hidden" id="updateCard" aria-label="可用更新">
+    <button type="button" class="promo-close" id="updateCloseBtn" title="暂不提醒此版本" aria-label="关闭">×</button>
+    <div class="promo-head"><span>可用更新</span></div>
+    <div class="promo-sub" id="updateSubText">GPURouter 新版本已准备就绪</div>
+    <div class="promo-body">升级不会丢失你的嘉立创工程与本地配置</div>
+    <button type="button" class="promo-link" id="updateNotesLink">发行说明</button>
+    <div class="promo-progress hidden" id="updateProgressWrap"><i id="updateProgressBar"></i></div>
+    <div class="promo-err hidden" id="updateErrText"></div>
+    <button type="button" class="promo-btn-green" id="updateActionBtn">更新</button>
+  </section>
+</div>
 <div id="toast" role="status"></div>
 
 <script>
@@ -863,6 +1151,27 @@
       el.textContent = "--";
       $("nativeDrc").textContent = "ExactDRC 结果不可用";
     }
+    const statEl = $("v21AppliedStats");
+    const aw = s.adaptive_width_stats || s.adaptive_width;
+    const dm = s.diff_length_match_stats || s.diff_length_match;
+    if (statEl) {
+      const parts = [];
+      if (aw && aw.enabled) {
+        const nk = num(aw.neckdown_count);
+        parts.push("自适应线宽 " + fmtInt(aw.nets_updated || 0) + "/" + fmtInt(aw.nets_total || 0) + " 网 (" + (aw.copper_oz || 1) + "oz/ΔT" + (aw.temp_rise_c || 10) + "°C" + (nk > 0 ? " · BGA收窄 " + nk : "") + ")");
+      }
+      if (dm && (dm.enabled || num(dm.diff_pairs_detected) > 0)) {
+        parts.push("差分等长 " + fmtInt(dm.diff_pairs_tuned || 0) + "/" + fmtInt(dm.diff_pairs_detected || 0) + " 对 (最大偏差 " + num(dm.max_skew_before_mil).toFixed(1) + "→" + num(dm.max_skew_after_mil).toFixed(1) + " mil)");
+      }
+      if (s.manual_lock_warning) {
+        parts.push("⚠ " + String(s.manual_lock_warning));
+      }
+      statEl.textContent = parts.join(" · ");
+      statEl.style.display = parts.length ? "flex" : "none";
+      statEl.style.color = s.manual_lock_warning ? "var(--bad)" : "var(--ok)";
+    }
+    if (typeof renderDeltaBar === "function") renderDeltaBar(s);
+    if (typeof renderScorecard === "function") renderScorecard(s, aw, dm);
   }
 
   function applyStatus(s) {
@@ -921,6 +1230,9 @@
       if (s.state === "done" && state.jobFromSide && $("autoPush").checked && !state.stopped && !state.pushed) {
         state.pushed = true;
         doPush(true);
+      }
+      if (s.state === "done") {
+        setTimeout(() => { checkStarStatus(); }, 400);
       }
     }
     updateButtons();
@@ -1052,23 +1364,366 @@
     });
   }
 
+  function renderIpcCard(ipc) {
+    if (!ipc || !ipc.tiers) return;
+    const card = $("ipcCard"), grid = $("ipcGrid"), note = $("ipcImpNote");
+    if (!card || !grid) return;
+    const t = ipc.tiers;
+    grid.innerHTML = [
+      ["电源/地 (" + (t.power.count || 0) + ")", (t.power.width_mil || "-") + " mil"],
+      ["差分对 (" + (t.diff_pair.count || 0) + ")", (t.diff_pair.width_mil || "-") + "/" + (t.diff_pair.clearance_mil || "-") + " mil"],
+      ["时钟 (" + (t.clock.count || 0) + ")", (t.clock.width_mil || "-") + "/" + (t.clock.clearance_mil || "-") + " mil"],
+      ["信号 (" + (t.signal.count || 0) + ")", (t.signal.width_mil || "-") + " mil"],
+    ].map(([k, v]) => "<div><span>" + escapeHtml(k) + "：</span><b>" + escapeHtml(v) + "</b></div>").join("");
+    const imp = ipc.impedance || {};
+    note.textContent = (ipc.copper_oz || 1) + "oz / ΔT=" + (ipc.temp_rise_c || 10) + "°C · "
+      + "USB 90Ω " + ((imp.usb_90_ohm || {}).width_mil || "-") + "/" + ((imp.usb_90_ohm || {}).spacing_mil || "-")
+      + " · 差分 100Ω " + ((imp.diff_100_ohm || {}).width_mil || "-") + "/" + ((imp.diff_100_ohm || {}).spacing_mil || "-") + " mil";
+    card.classList.remove("hidden");
+  }
+
+  function renderProbeHeatmap(p) {
+    const wrap = $("probeHeatmapWrap"), svg = $("probeHeatmap");
+    if (!wrap || !svg) return;
+    const bns = (p && Array.isArray(p.bottlenecks)) ? p.bottlenecks : [];
+    if (!bns.length) { wrap.classList.add("hidden"); svg.innerHTML = ""; return; }
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    if (p.board_bounds && p.board_bounds.length === 4) {
+      x0 = num(p.board_bounds[0]); y0 = num(p.board_bounds[1]);
+      x1 = num(p.board_bounds[2]); y1 = num(p.board_bounds[3]);
+    } else {
+      for (const b of bns) {
+        x0 = Math.min(x0, num(b.x0_mil)); y0 = Math.min(y0, num(b.y0_mil));
+        x1 = Math.max(x1, num(b.x1_mil)); y1 = Math.max(y1, num(b.y1_mil));
+      }
+      const px = Math.max(80, (x1 - x0) * 0.18), py = Math.max(80, (y1 - y0) * 0.18);
+      x0 -= px; y0 -= py; x1 += px; y1 += py;
+    }
+    const W = 280, H = 112, pad = 10;
+    const bw = Math.max(1, x1 - x0), bh = Math.max(1, y1 - y0);
+    const scale = Math.min((W - pad * 2) / bw, (H - pad * 2) / bh);
+    const ox = (W - bw * scale) * 0.5, oy = (H - bh * scale) * 0.5;
+    const mx = (x) => ox + (x - x0) * scale;
+    const my = (y) => oy + (bh - (y - y0)) * scale;
+    const maxOv = Math.max(1, ...bns.map((b) => num(b.overflow_count, 1)));
+    let out = '<rect x="' + ox.toFixed(1) + '" y="' + oy.toFixed(1) + '" width="' + (bw * scale).toFixed(1)
+      + '" height="' + (bh * scale).toFixed(1) + '" rx="3" fill="var(--surface)" stroke="var(--stroke-2)" stroke-width="1"/>';
+    bns.forEach((b, i) => {
+      const rx = mx(num(b.x0_mil)), ry = my(num(b.y1_mil));
+      const rw = Math.max(12, Math.abs(mx(num(b.x1_mil)) - rx));
+      const rh = Math.max(12, Math.abs(my(num(b.y0_mil)) - ry));
+      const ratio = Math.min(1, num(b.overflow_count, 1) / maxOv);
+      const col = ratio >= 0.65 ? "#E5484D" : "#F5A524";
+      const op = (0.28 + ratio * 0.42).toFixed(2);
+      const comp = (b.nearby_components && b.nearby_components[0]) ? String(b.nearby_components[0]) : "";
+      const shortLbl = (rw >= 44 && comp) ? ("#" + (i + 1) + " " + comp) : ("#" + (i + 1));
+      const fSize = rw >= 48 ? 8 : (rw >= 32 ? 7.5 : 7);
+      const cx = rx + rw * 0.5, cy = ry + rh * 0.5;
+      out += '<g class="bn-zone" data-bn-idx="' + i + '">'
+        + '<title>#' + (i + 1) + (comp ? ' ' + escapeHtml(comp) : '') + ' · 溢出 ' + (b.overflow_count || 0) + '</title>'
+        + '<rect x="' + (rx + 0.5).toFixed(1) + '" y="' + (ry + 0.5).toFixed(1) + '" width="' + Math.max(8, rw - 1).toFixed(1) + '" height="' + Math.max(8, rh - 1).toFixed(1)
+        + '" rx="2.5" fill="' + col + '" fill-opacity="' + op + '" stroke="' + col + '" stroke-width="1"/>'
+        + '<text x="' + cx.toFixed(1) + '" y="' + (cy + 2.5).toFixed(1) + '" font-size="' + fSize + '" font-weight="600" text-anchor="middle" fill="var(--text)">'
+        + escapeHtml(shortLbl) + '</text></g>';
+    });
+    svg.innerHTML = out;
+    wrap.classList.remove("hidden");
+  }
+
+  function renderDeltaBar(s) {
+    const bar = $("deltaBar");
+    if (!bar || !s || s.state !== "done") return;
+    const r = s.result || {}, drc = s.drc || {};
+    const cur = {
+      comp: s.completion_pct != null ? num(s.completion_pct) : null,
+      sec: num(s.elapsed_sec),
+      vias: r.vias != null ? num(r.vias) : null,
+      ce: drc.clearance_error != null ? num(drc.clearance_error) : null,
+    };
+    let prev = null;
+    try { prev = JSON.parse(localStorage.getItem("gpurouter.prevRun") || "null"); } catch (_e) { prev = null; }
+    if (prev && prev.jobId !== s.job_id) {
+      const parts = [];
+      if (prev.comp != null && cur.comp != null) {
+        const dc = cur.comp - prev.comp;
+        parts.push("布通 " + prev.comp.toFixed(1) + "%→" + cur.comp.toFixed(1) + "% (" + (dc >= 0 ? "+" : "") + dc.toFixed(1) + "%)");
+      }
+      if (prev.sec != null) {
+        const ds = Math.round(cur.sec - prev.sec);
+        parts.push("耗时 " + Math.round(prev.sec) + "s→" + Math.round(cur.sec) + "s (" + (ds >= 0 ? "+" : "") + ds + "s)");
+      }
+      if (prev.vias != null && cur.vias != null) {
+        const dv = Math.round(cur.vias - prev.vias);
+        parts.push("过孔 " + Math.round(prev.vias) + "→" + Math.round(cur.vias) + " (" + (dv >= 0 ? "+" : "") + dv + ")");
+      }
+      if (parts.length) {
+        bar.textContent = "上次 vs 本次：" + parts.join(" · ");
+        bar.classList.remove("hidden");
+      }
+    }
+    try {
+      localStorage.setItem("gpurouter.prevRun", JSON.stringify({
+        jobId: s.job_id, comp: cur.comp, sec: cur.sec, vias: cur.vias, ce: cur.ce,
+      }));
+    } catch (_e) { /* ignore storage error */ }
+  }
+
+  function renderScorecard(s, aw, dm) {
+    const det = $("scorecardDetails"), body = $("scorecardBody");
+    if (!det || !body) return;
+    const secs = [];
+    if (aw && aw.enabled) {
+      const sample = (aw.widened_nets_sample || []).slice(0, 6).map((x) => escapeHtml(x.net) + " " + x.width_mil + "mil").join("、");
+      secs.push('<div class="sc-sec"><b>自适应线宽：</b>更新 ' + fmtInt(aw.nets_updated || 0) + "/" + fmtInt(aw.nets_total || 0)
+        + ' 网 · BGA/密集区收窄 <b>' + fmtInt(aw.neckdown_count || 0) + '</b> 任务'
+        + (sample ? '<br>加宽样例：' + sample : '') + '</div>');
+    }
+    if (dm && (dm.enabled || num(dm.diff_pairs_detected) > 0)) {
+      const ptxt = (dm.pairs_detail || []).slice(0, 5).map((p) =>
+        escapeHtml(p.pair) + ": " + num(p.before_mil).toFixed(1) + "→" + num(p.after_mil).toFixed(1) + "mil (" + escapeHtml(p.status) + ")"
+      ).join("；");
+      secs.push('<div class="sc-sec"><b>差分等长：</b>' + fmtInt(dm.diff_pairs_tuned || 0) + "/" + fmtInt(dm.diff_pairs_detected || 0)
+        + ' 对 · 最大偏斜 ' + num(dm.max_skew_before_mil).toFixed(1) + "→" + num(dm.max_skew_after_mil).toFixed(1) + ' mil'
+        + (ptxt ? '<br>' + ptxt : '') + '</div>');
+    }
+    const lt = num(s.manual_locked_tracks), lv = num(s.manual_locked_vias);
+    if (s.manual_preserved === true) {
+      secs.push('<div class="sc-sec"><b>人工锁线：</b><span style="color:var(--ok)">✓ 保留校验通过</span>（走线 ' + lt + ' · 过孔 ' + lv + '）</div>');
+    } else if (s.manual_preserved === false) {
+      secs.push('<div class="sc-sec"><b>人工锁线：</b><span style="color:var(--bad)">✗ ' + escapeHtml(s.manual_lock_warning || "未完整保留") + '</span></div>');
+    } else if (lt > 0 || lv > 0) {
+      secs.push('<div class="sc-sec"><b>人工锁线：</b>已锁定走线 ' + lt + ' · 过孔 ' + lv + '</div>');
+    }
+    if (secs.length) {
+      body.innerHTML = secs.join("");
+      det.classList.remove("hidden");
+    } else {
+      det.classList.add("hidden");
+    }
+  }
+
+  function updateAdvSummary() {
+    const el = $("advSummary");
+    if (!el) return;
+    const parts = [($("copperOzSel") ? $("copperOzSel").value : "1") + "oz", "ΔT" + ($("tempRiseSel") ? $("tempRiseSel").value : "10") + "°C"];
+    if ($("adaptiveWidthChk") && $("adaptiveWidthChk").checked) parts.push("自适应");
+    if ($("diffMatchChk") && $("diffMatchChk").checked) parts.push("差分");
+    if ($("keepManualChk") && $("keepManualChk").checked) parts.push("锁人工");
+    el.textContent = parts.join(" · ");
+  }
+
+  function applyScene(scene) {
+    document.querySelectorAll("#sceneGrid .scene-card").forEach((el) => {
+      el.classList.toggle("active", el.getAttribute("data-scene") === scene);
+    });
+    if (scene === "probe") {
+      if ($("runModeSel")) $("runModeSel").value = "probe";
+    } else if (scene === "humanlike") {
+      if ($("runModeSel")) $("runModeSel").value = "full";
+      if ($("modeSel")) $("modeSel").value = "humanlike";
+      if ($("speedSel")) $("speedSel").value = "quality";
+      if ($("adaptiveWidthChk")) $("adaptiveWidthChk").checked = true;
+      if ($("diffMatchChk")) $("diffMatchChk").checked = true;
+    } else if (scene === "patch") {
+      if ($("runModeSel")) $("runModeSel").value = "full";
+      if ($("modeSel")) $("modeSel").value = "humanlike";
+      if ($("speedSel")) $("speedSel").value = "quality";
+      if ($("keepManualChk")) $("keepManualChk").checked = true;
+    } else if (scene === "speed") {
+      if ($("runModeSel")) $("runModeSel").value = "full";
+      if ($("speedSel")) $("speedSel").value = "speed";
+      if ($("adaptiveWidthChk")) $("adaptiveWidthChk").checked = false;
+      if ($("diffMatchChk")) $("diffMatchChk").checked = false;
+    }
+    settingsSummary();
+    updateAdvSummary();
+  }
+  document.querySelectorAll("#sceneGrid .scene-card").forEach((btn) => {
+    btn.addEventListener("click", () => applyScene(btn.getAttribute("data-scene")));
+  });
+  ["copperOzSel", "tempRiseSel", "adaptiveWidthChk", "diffMatchChk", "keepManualChk"].forEach((id) => {
+    const el = $(id);
+    if (el) el.addEventListener("change", updateAdvSummary);
+  });
+
+  function renderProbeCard(p) {
+    if (!p) return;
+    state.lastProbe = p;
+    const card = $("probeCard"), sum = $("probeSummary"), list = $("probeBottlenecks");
+    if (!card || !sum || !list) return;
+    sum.innerHTML = [
+      ["布通率", (p.completion_pct != null ? Number(p.completion_pct).toFixed(1) + "%" : "--")],
+      ["耗时", (p.elapsed_s != null ? Number(p.elapsed_s).toFixed(1) + " s" : "--")],
+      ["任务", (p.routed_tasks || 0) + " / " + (p.total_tasks || 0)],
+      ["未布通网", (p.unrouted_nets || []).length + " 个"],
+    ].map(([k, v]) => "<div><span>" + escapeHtml(k) + "：</span><b>" + escapeHtml(v) + "</b></div>").join("");
+    renderProbeHeatmap(p);
+    const bns = p.bottlenecks || [];
+    if (!bns.length) {
+      list.innerHTML = '<div style="color:var(--ok);padding:4px 0">未检测到显著通道拥堵堵点，可直接进入完整精布！</div>';
+    } else {
+      list.innerHTML = bns.map((b, i) => {
+        const comps = (b.nearby_components || []).join(" / ") || "-";
+        const nets = (b.blocked_nets || []).slice(0, 4).join(", ") || "-";
+        return '<div class="v21-bn">'
+          + '<div class="v21-bn-head">'
+          + '<div class="coord">#' + (i + 1) + ' (' + Math.round(b.x0_mil) + ',' + Math.round(b.y0_mil) + ')–(' + Math.round(b.x1_mil) + ',' + Math.round(b.y1_mil) + ') mil · 溢出 ' + (b.overflow_count || 0) + ' · 器件 ' + escapeHtml(comps) + '</div>'
+          + '<button type="button" class="v21-loc-btn" data-bn-idx="' + i + '" title="在嘉立创 EDA 画布缩放定位并高亮相关器件">画布定位</button>'
+          + '</div>'
+          + '<div class="adv">' + escapeHtml(b.advice_zh || "") + '</div>'
+          + '<div class="coord">阻塞网：' + escapeHtml(nets) + '</div>'
+          + '</div>';
+      }).join("");
+    }
+    card.classList.remove("hidden");
+  }
+
+  function locateBottleneckByIndex(idx, btn) {
+    const p = state.lastProbe;
+    const b = p && Array.isArray(p.bottlenecks) ? p.bottlenecks[idx] : null;
+    if (!b) return;
+    const comps = Array.isArray(b.nearby_components) ? b.nearby_components : [];
+    const cx = Math.round((num(b.x0_mil) + num(b.x1_mil)) * 0.5);
+    const cy = Math.round((num(b.y0_mil) + num(b.y1_mil)) * 0.5);
+    const fallbackCoord = (comps.length ? comps.join(" / ") + " " : "") + "(" + cx + ", " + cy + ") mil";
+    if (btn) btn.disabled = true;
+    api("POST", "/api/probe/locate", {
+      x0_mil: num(b.x0_mil), y0_mil: num(b.y0_mil),
+      x1_mil: num(b.x1_mil), y1_mil: num(b.y1_mil),
+      label: b.advice_zh || ("堵点 #" + (idx + 1)),
+      components: comps,
+    }).then((res) => {
+      if (btn) btn.disabled = false;
+      if (res && res.dispatched) {
+        showToast("已发送至嘉立创画布定位");
+        cons.local("ok", "已发送至嘉立创画布定位：" + (res.coord_text || fallbackCoord));
+      } else {
+        const coord = (res && res.coord_text) || fallbackCoord;
+        mcpWriteClipboard(coord).then(() => {
+          showToast("未连接嘉立创，已复制坐标");
+          cons.local("warn", "未连接嘉立创，已复制坐标：" + coord);
+        });
+      }
+    }).catch(() => {
+      if (btn) btn.disabled = false;
+      mcpWriteClipboard(fallbackCoord).then(() => showToast("未连接嘉立创，已复制坐标"));
+    });
+  }
+
+  function escapeHtml(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
+  if ($("ipcCloseBtn")) $("ipcCloseBtn").addEventListener("click", () => $("ipcCard").classList.add("hidden"));
+  if ($("probeCloseBtn")) $("probeCloseBtn").addEventListener("click", () => $("probeCard").classList.add("hidden"));
+  if ($("probeClearBtn")) $("probeClearBtn").addEventListener("click", () => {
+    api("POST", "/api/probe/clear", {}).then((res) => {
+      if (res && res.dispatched) { showToast("已清除画布堵点高亮"); cons.local("ok", "已清除画布堵点高亮"); }
+      else showToast((res && res.message) || "未连接嘉立创");
+    });
+  });
+  if ($("probeHeatmap")) $("probeHeatmap").addEventListener("click", (ev) => {
+    const g = ev.target && ev.target.closest ? ev.target.closest("[data-bn-idx]") : null;
+    if (g) locateBottleneckByIndex(Number(g.getAttribute("data-bn-idx")), null);
+  });
+  if ($("probeBottlenecks")) $("probeBottlenecks").addEventListener("click", (ev) => {
+    const btn = ev.target && ev.target.closest ? ev.target.closest("[data-bn-idx]") : null;
+    if (btn) locateBottleneckByIndex(Number(btn.getAttribute("data-bn-idx")), btn);
+  });
+  if ($("restoreSnapshotBtn")) $("restoreSnapshotBtn").addEventListener("click", () => {
+    api("POST", "/api/snapshot/restore", { board_name: state.project || "" }).then((res) => {
+      if (res && res.ok) {
+        showToast(res.message || "已恢复快照");
+        cons.local(res.dispatched ? "ok" : "info", res.message || "已处理快照恢复");
+      } else {
+        const msg = (res && res.message) || "暂无可恢复的快照";
+        showToast(msg);
+        cons.local("warn", msg);
+      }
+    });
+  });
+  if ($("exportReportBtn")) $("exportReportBtn").addEventListener("click", () => {
+    api("POST", "/api/report/export", {
+      job_id: state.jobId || "",
+      board_name: state.project || "",
+      open_folder: true,
+    }).then((res) => {
+      if (res && res.ok) {
+        const msg = "已导出报告：" + (res.filename_html || "report.html");
+        showToast(msg);
+        cons.local("ok", msg + " · " + (res.output_dir || ""));
+      } else {
+        const msg = "导出报告失败：" + ((res && res.message) || "未知错误");
+        showToast(msg);
+        cons.local("err", msg);
+      }
+    });
+  });
+  if ($("probeCopyBtn")) $("probeCopyBtn").addEventListener("click", () => {
+    const p = state.lastProbe;
+    if (!p) { showToast("暂无快探结果"); return; }
+    const lines = [p.summary_zh || ("快探布通率 " + p.completion_pct + "%")];
+    (p.bottlenecks || []).forEach((b, i) => {
+      lines.push((i + 1) + ". [" + Math.round(b.x0_mil) + "," + Math.round(b.y0_mil) + "]–[" + Math.round(b.x1_mil) + "," + Math.round(b.y1_mil) + "] mil 溢出=" + b.overflow_count + " " + (b.advice_zh || ""));
+    });
+    const txt = lines.join("\n");
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(() => showToast("已复制堵点诊断摘要"));
+    else showToast("已生成诊断摘要");
+  });
+
+  if ($("modeSel")) $("modeSel").addEventListener("change", () => {
+    const isHuman = $("modeSel").value === "humanlike";
+    if ($("adaptiveWidthChk")) $("adaptiveWidthChk").checked = isHuman;
+    if ($("diffMatchChk")) $("diffMatchChk").checked = isHuman;
+  });
+
   $("startBtn").addEventListener("click", () => {
     if (!state.project) { showToast("未检测到嘉立创工程"); return; }
+    const runMode = $("runModeSel") ? $("runModeSel").value : "full";
+    const keepManual = $("keepManualChk") ? Boolean($("keepManualChk").checked) : true;
+    const presetVal = $("modeSel") ? $("modeSel").value : "humanlike";
+    const adaptiveWidth = $("adaptiveWidthChk") ? Boolean($("adaptiveWidthChk").checked) : (presetVal === "humanlike");
+    const diffMatch = $("diffMatchChk") ? Boolean($("diffMatchChk").checked) : (presetVal === "humanlike");
+    const copperOz = $("copperOzSel") ? num($("copperOzSel").value, 1.0) : 1.0;
+    const tempRiseC = $("tempRiseSel") ? num($("tempRiseSel").value, 10.0) : 10.0;
+    if (runMode === "probe") {
+      cons.local("info", "10 秒快探布局开始…");
+      doPull().then((pull) => {
+        if (!pull || !pull.ok) throw new Error((pull && (pull.message || pull.error)) || "读取板图失败");
+        return api("POST", "/api/probe", {
+          board_path: pull.board_path, time_budget_s: 10.0, keep_manual_routes: keepManual,
+        });
+      }).then((res) => {
+        if (!res || !res.ok) throw new Error((res && res.message) || "快探失败");
+        renderProbeCard(res.probe);
+        cons.local("ok", (res.probe && res.probe.summary_zh) || "快探完成");
+        showToast("10 秒快探完成，已生成堵点诊断卡片");
+      }).catch((e) => {
+        const msg = "快探失败：" + (e.message || e);
+        showToast(msg);
+        cons.local("err", msg);
+      });
+      return;
+    }
     const mode = $("rulesSel").value, pathInput = $("rulePath").value.trim();
-    cons.local("info", "开始布线 · " + optionText("speedSel") + " · " + optionText("cornerSel") + " · " + optionText("rulesSel"));
+    cons.local("info", "开始布线 · " + optionText("speedSel") + " · " + optionText("cornerSel") + " · " + optionText("rulesSel") + (keepManual ? " · 保留人工走线" : ""));
     doPull().then((pull) => {
       if (!pull || !pull.ok) throw new Error((pull && (pull.message || pull.error)) || "读取板图失败");
       const body = {
         board_path: pull.board_path, project: state.project,
         speed_mode: $("speedSel").value, corner_style: $("cornerSel").value,
-        preset: $("modeSel") ? $("modeSel").value : "humanlike",
-        dfm_safe: true, max_iters: 12,
+        preset: presetVal,
+        adaptive_width: adaptiveWidth, copper_oz: copperOz, temp_rise_c: tempRiseC,
+        diff_length_match: diffMatch,
+        dfm_safe: true, keep_manual_routes: keepManual, max_iters: 12,
       };
       if (mode === "custom" && pathInput) {
         try { body.rule_overrides = JSON.parse(pathInput); }
         catch (e) { throw new Error("自定义规则不是合法 JSON：" + e.message); }
       } else if (mode === "csv" && pathInput) {
         body.constraints_path = pathInput;
+      } else if (state.ipc && state.ipc.rule_overrides) {
+        body.rule_overrides = state.ipc.rule_overrides;
       } else if (state.dfm && state.dfm.recommendations) {
         body.rule_overrides = state.dfm.recommendations;
       }
@@ -1120,10 +1775,12 @@
   $("pushBtn").addEventListener("click", () => doPush(false));
 
   $("dfmBtn").addEventListener("click", () => {
-    cons.local("info", "DFM-Safe 体检");
+    const oz = $("copperOzSel") ? $("copperOzSel").value : "1";
+    const dt = $("tempRiseSel") ? $("tempRiseSel").value : "10";
+    cons.local("info", "DFM-Safe + IPC-2152 体检（" + oz + "oz / ΔT=" + dt + "°C）");
     doPull().then((pull) => {
       if (!pull || !pull.ok) return null;
-      return api("GET", "/api/dfm?board_path=" + encodeURIComponent(pull.board_path));
+      return api("GET", "/api/dfm?board_path=" + encodeURIComponent(pull.board_path) + "&copper_oz=" + encodeURIComponent(oz) + "&temp_rise_c=" + encodeURIComponent(dt));
     }).then((rep) => {
       if (!rep) return;
       if (!rep.ok) {
@@ -1133,9 +1790,11 @@
         return;
       }
       state.dfm = rep.dfm || {};
+      state.ipc = rep.ipc_rules || null;
+      if (state.ipc) renderIpcCard(state.ipc);
       const d = state.dfm;
       const msg = "DFM-Safe：" + (d.tier || "-") + " · " + (d.layer_count || 0) + " 层 · 违规 " + (d.violation_count || 0) +
-        " 项（布线时自动按更高工艺要求收敛）";
+        " 项" + (state.ipc ? " · " + state.ipc.summary_zh : "（布线时自动按更高工艺要求收敛）");
       showToast(msg);
       cons.local("ok", msg);
     });
@@ -1277,14 +1936,191 @@
     try { window.open(url, "_blank"); } catch (e) { showToast("已生成反馈地址：" + url); }
   });
 
+  // ---- Orca-style Star & GitHub Release Updater cards -------------------
+  let starState = { repo_url: "https://github.com/hehesiyu123456-cyber/GPURouter", show_prompt: false };
+  let updateInfo = null;
+  let updatePollTimer = 0;
+
+  function openExternalUrl(url) {
+    if (!url) return;
+    try { window.open(url, "_blank", "noopener"); } catch (e) { showToast("请访问：" + url); }
+  }
+
+  function renderStarCard(r) {
+    if (!r || !r.ok) return;
+    starState = r;
+    const card = $("starCard");
+    if (!card) return;
+    card.classList.toggle("hidden", !r.show_prompt);
+  }
+
+  function checkStarStatus() {
+    return api("GET", "/api/star/status").then(renderStarCard);
+  }
+
+  function sendStarAction(action, shouldOpen) {
+    if (shouldOpen) openExternalUrl(starState.repo_url);
+    return api("POST", "/api/star/action", { action: action }).then((r) => {
+      if (r && r.ok) renderStarCard(r);
+      if (action === "open") showToast("感谢支持 GPURouter！");
+    });
+  }
+
+  if ($("starOpenBtn")) $("starOpenBtn").addEventListener("click", () => sendStarAction("open", true));
+  if ($("starLaterBtn")) $("starLaterBtn").addEventListener("click", () => sendStarAction("later", false));
+  if ($("starCloseBtn")) $("starCloseBtn").addEventListener("click", () => sendStarAction("dismiss", false));
+  if ($("settingsStarBtn")) $("settingsStarBtn").addEventListener("click", () => sendStarAction("open", true));
+
+  function stopUpdatePolling() {
+    if (updatePollTimer) {
+      clearInterval(updatePollTimer);
+      updatePollTimer = 0;
+    }
+  }
+
+  function applyUpdateDownloadState(st) {
+    if (!st || !st.ok) return;
+    const btn = $("updateActionBtn");
+    const barWrap = $("updateProgressWrap");
+    const bar = $("updateProgressBar");
+    const errEl = $("updateErrText");
+    if (!btn || !barWrap || !bar || !errEl) return;
+
+    const s = String(st.state || "idle");
+    if (s === "downloading") {
+      const pct = Math.max(0, Math.min(100, Math.round(num(st.progress_pct))));
+      barWrap.classList.remove("hidden");
+      bar.style.width = pct + "%";
+      errEl.classList.add("hidden");
+      btn.disabled = true;
+      btn.textContent = "正在下载 " + pct + "%...";
+    } else if (s === "verifying") {
+      barWrap.classList.remove("hidden");
+      bar.style.width = "100%";
+      errEl.classList.add("hidden");
+      btn.disabled = true;
+      btn.textContent = "正在校验 SHA-256...";
+    } else if (s === "launching") {
+      barWrap.classList.remove("hidden");
+      bar.style.width = "100%";
+      errEl.classList.add("hidden");
+      btn.disabled = true;
+      btn.textContent = "正在启动安装程序...";
+      stopUpdatePolling();
+    } else if (s === "ready") {
+      barWrap.classList.remove("hidden");
+      bar.style.width = "100%";
+      errEl.classList.add("hidden");
+      btn.disabled = false;
+      btn.textContent = "已就绪 · 再次检查";
+      stopUpdatePolling();
+    } else if (s === "error") {
+      barWrap.classList.add("hidden");
+      errEl.textContent = "更新失败：" + String(st.error || "请点击上方发行说明手动下载");
+      errEl.classList.remove("hidden");
+      btn.disabled = false;
+      btn.textContent = "重试更新";
+      stopUpdatePolling();
+    } else {
+      barWrap.classList.add("hidden");
+      errEl.classList.add("hidden");
+      btn.disabled = false;
+      btn.textContent = "更新";
+    }
+  }
+
+  function startUpdatePolling() {
+    stopUpdatePolling();
+    updatePollTimer = setInterval(() => {
+      api("GET", "/api/update/status").then(applyUpdateDownloadState);
+    }, 350);
+  }
+
+  function renderUpdateCheck(r, manual) {
+    if (!r || !r.ok) return;
+    updateInfo = r;
+    const statusEl = $("updateSettingsStatus");
+    const curVer = String(r.current_version || "");
+    const latestVer = String(r.latest_version || "");
+    if (statusEl) {
+      if (r.error) statusEl.textContent = "当前 v" + curVer.replace(/^v/i, "") + " · 离线或检查失败";
+      else if (r.update_available) statusEl.textContent = "当前 v" + curVer.replace(/^v/i, "") + " · 发现新版本 " + latestVer;
+      else statusEl.textContent = "当前 v" + curVer.replace(/^v/i, "") + " · 已是最新版本";
+    }
+    const card = $("updateCard");
+    if (!card) return;
+    const show = Boolean(r.update_available && (manual || !r.dismissed));
+    if (show) {
+      const displayVer = /^v/i.test(latestVer) ? latestVer : ("v" + latestVer);
+      $("updateSubText").textContent = "GPURouter " + displayVer + " 已准备就绪";
+      $("updateErrText").classList.add("hidden");
+      $("updateProgressWrap").classList.add("hidden");
+      $("updateActionBtn").disabled = false;
+      $("updateActionBtn").textContent = "更新";
+      card.classList.remove("hidden");
+    } else {
+      card.classList.add("hidden");
+    }
+    if (manual) {
+      if (r.error) showToast("当前无法连接 GitHub（已静默跳过）");
+      else if (r.update_available) showToast("发现可用更新：" + latestVer);
+      else showToast("当前已是最新版本 (" + curVer + ")");
+    }
+  }
+
+  function checkForUpdates(force) {
+    const q = force ? "?force=1" : "";
+    return api("GET", "/api/update/check" + q).then((r) => renderUpdateCheck(r, !!force));
+  }
+
+  if ($("checkUpdateBtn")) $("checkUpdateBtn").addEventListener("click", () => {
+    const statusEl = $("updateSettingsStatus");
+    if (statusEl) statusEl.textContent = "正在检查更新...";
+    checkForUpdates(true);
+  });
+  if ($("updateNotesLink")) $("updateNotesLink").addEventListener("click", () => {
+    openExternalUrl((updateInfo && updateInfo.release_url) || starState.repo_url);
+  });
+  if ($("updateCloseBtn")) $("updateCloseBtn").addEventListener("click", () => {
+    $("updateCard").classList.add("hidden");
+    stopUpdatePolling();
+    const ver = updateInfo && updateInfo.latest_version;
+    if (ver) api("POST", "/api/update/dismiss", { version: ver });
+  });
+  if ($("updateActionBtn")) $("updateActionBtn").addEventListener("click", () => {
+    if (!updateInfo || !updateInfo.installer_url) {
+      openExternalUrl((updateInfo && updateInfo.release_url) || starState.repo_url);
+      return;
+    }
+    $("updateActionBtn").disabled = true;
+    $("updateActionBtn").textContent = "正在准备下载...";
+    api("POST", "/api/update/start", {
+      installer_url: updateInfo.installer_url,
+      installer_name: updateInfo.installer_name,
+      sha256_url: updateInfo.sha256_url || null,
+      latest_version: updateInfo.latest_version,
+      release_url: updateInfo.release_url,
+      auto_launch: true,
+    }).then((r) => {
+      if (r && r.ok) {
+        startUpdatePolling();
+      } else {
+        applyUpdateDownloadState({ ok: true, state: "error", error: (r && r.message) || "无法启动更新" });
+      }
+    });
+  });
+
   // ---- start -------------------------------------------------------------
   buildMetrics();
   loadEextInfo();
   updateWizardConnection(false, "");
   loadMcpSnippets();
   loadFeedbackBundle();
+  checkStarStatus();
+  checkForUpdates(false);
   api("GET", "/api/gpu/gate").then(applyGpuGate);
   settingsSummary();
+  updateAdvSummary();
   applyTheme();
   window.addEventListener("resize", redrawCharts);
   poll();

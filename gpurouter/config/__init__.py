@@ -32,7 +32,10 @@ PKG_PRESET_FILE = PKG_PRESETS_DIR / "humanlike.env"
 #: and must survive a preset application untouched (e.g. CPU-only backend).
 INFRA_KEYS = frozenset(("GPUROUTER_BACKEND", "GPUROUTER_EEXT_PATH", "GPUROUTER_CONSOLE_LOG",
                         "GPUROUTER_REQUIRE_BETA_CODE", "GPUROUTER_BETA_CODE", "GPUROUTER_KEY",
-                        "GPUROUTER_ASCII_ROOT", "GPUROUTER_PYTHON"))
+                        "GPUROUTER_ASCII_ROOT", "GPUROUTER_PYTHON",
+                        "GPUROUTER_IPC_WIDTH_SKIP_BOARDS",
+                        "GPUROUTER_AUTO_VRAM_GUARD", "GPUROUTER_AUTO_VRAM_GUARD_FRACTION",
+                        "GPUROUTER_AUTO_VRAM_GUARD_CAP_MB", "GPUROUTER_IPC_ADAPTIVE_RELAX"))
 
 #: The complete P1 switch set.  P3 diagnostic / tuning switches are never
 #: exported by a product preset.

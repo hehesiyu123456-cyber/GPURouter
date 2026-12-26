@@ -19,8 +19,17 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 from .context import HAS_CUPY, ComputeContext, cp
+from . import vram_arena as _vram_arena
 
 INF_COST = 1.0e6
+# Wave 5 low-VRAM opt-in (GPUROUTER_VRAM_SOLVER_DTYPE=fp16): NVRTC CUDA
+# kernels take an explicit `float`/`half` template via the DIST_T macro, so
+# only the two distance buffers change precision.  All obstacle/demand/history
+# grids stay at their exact original dtypes, and fp16 is clamped to 65504 so
+# the 1e6 INF sentinel remains an unambiguous "unreachable" marker.
+_DIST_DTYPE = cp.float16 if (_vram_arena.SOLVER_DTYPE == "fp16" and cp is not None) else (cp.float32 if cp is not None else None)
+_DIST_CPP = "half" if _vram_arena.SOLVER_DTYPE == "fp16" else "float"
+_DIST_INF = 60000.0 if _vram_arena.SOLVER_DTYPE == "fp16" else INF_COST
 SQRT2 = math.sqrt(2.0)
 
 # P1-B · explicit opt-in device-side convergence.  Default 0: the original
@@ -34,10 +43,76 @@ except (TypeError, ValueError):
     _PERSISTENT_STRIDE = 16
 
 _CUDA_SRC = r"""
+#if defined(WAVE5_FP16)
+#define W5_FINITE_MAX 60000.0f
+#else
+#define W5_FINITE_MAX 1.0e30f
+#endif
+#if defined(WAVE5_FP16)
+// Minimal IEEE-754 binary16 with float conversion helpers; avoids any external
+// CUDA toolkit header dependency on the NVRTC compile path.
+struct __half_w5 {
+    unsigned short raw;
+    __device__ __forceinline__ __half_w5() : raw(0) {}
+    __device__ __forceinline__ __half_w5(float f) {
+        unsigned int x = *reinterpret_cast<unsigned int*>(&f);
+        unsigned int sign = (x >> 16) & 0x8000u;
+        int exp = (int)((x >> 23) & 0xffu) - 127 + 15;
+        unsigned int mant = x & 0x7fffffu;
+        if (exp <= 0) { raw = (unsigned short)sign; }
+        else if (exp >= 31) { raw = (unsigned short)(sign | 0x7c00u); }
+        else { raw = (unsigned short)(sign | (exp << 10) | (mant >> 13)); }
+    }
+    __device__ __forceinline__ operator float() const {
+        unsigned int sign = (unsigned int)(raw & 0x8000u) << 16;
+        unsigned int exp = (raw >> 10) & 0x1fu;
+        unsigned int mant = (unsigned int)(raw & 0x03ffu) << 13;
+        unsigned int x;
+        if (exp == 0) { x = sign; }
+        else if (exp == 31) { x = sign | 0x7f800000u | mant; }
+        else { x = sign | ((exp - 15 + 127) << 23) | mant; }
+        return *reinterpret_cast<float*>(&x);
+    }
+    __device__ __forceinline__ __half_w5& operator=(float f) {
+        *this = __half_w5(f);
+        return *this;
+    }
+    __device__ __forceinline__ __half_w5& operator+=(float f) {
+        *this = __half_w5((float)(*this) + f);
+        return *this;
+    }
+    __device__ __forceinline__ __half_w5 operator+(float f) const {
+        return __half_w5((float)(*this) + f);
+    }
+    __device__ __forceinline__ __half_w5 operator+(const __half_w5& o) const {
+        return __half_w5((float)(*this) + (float)o);
+    }
+    __device__ __forceinline__ bool operator<(float f) const { return (float)(*this) < f; }
+    __device__ __forceinline__ bool operator<(const __half_w5& o) const { return (float)(*this) < (float)o; }
+    __device__ __forceinline__ bool operator>(float f) const { return (float)(*this) > f; }
+};
+typedef __half_w5 dist_t;
+#else
+typedef float dist_t;
+#endif
+__device__ __forceinline__ float w5_dist_in(const dist_t* p, size_t i) {
+    float v = (float)p[i];
+    return v < W5_FINITE_MAX ? v : 1.0e30f;
+}
+__device__ __forceinline__ void w5_dist_out(dist_t* p, size_t i, float v) {
+    p[i] = (v < W5_FINITE_MAX) ? dist_t(v) : dist_t(W5_FINITE_MAX);
+}
+extern "C" __global__
+void fill_dist_kernel(dist_t* __restrict__ buf, const dist_t val, const size_t n)
+{
+    const size_t i = (size_t)blockIdx.x * (size_t)blockDim.x + (size_t)threadIdx.x;
+    if (i < n) buf[i] = val;
+}
+
 extern "C" __global__
 void wavefront_relax_step(
-    const float* __restrict__ dist_in,
-    float* __restrict__ dist_out,
+    const dist_t* __restrict__ dist_in,
+    dist_t* __restrict__ dist_out,
     const unsigned char* __restrict__ passable,
     const unsigned char* __restrict__ via_ok,
     const float* __restrict__ cell_mult,
@@ -59,47 +134,43 @@ void wavefront_relax_step(
     const size_t plane = (size_t)ny * (size_t)nx;
     const size_t idx = (size_t)l * plane + (size_t)gy * (size_t)nx + (size_t)gx;
 
-    const float cur = dist_in[idx];
-    if (passable[idx] == 0) {
-        dist_out[idx] = cur;
-        return;
-    }
+    if (passable[idx] == 0) return;
 
-    float best = cur;
+    float best = 1.0e30f;
     const float mult = cell_mult[idx];
     const float step_h = pitch * h_pen[l] * mult;
     const float step_v = pitch * v_pen[l] * mult;
     const float step_d = pitch * 1.41421356f * 0.5f * (h_pen[l] + v_pen[l]) * mult;
 
-    if (gx > rx0) { float c = dist_in[idx - 1] + step_h; if (c < best) best = c; }
-    if (gx < rx1) { float c = dist_in[idx + 1] + step_h; if (c < best) best = c; }
-    if (gy > ry0) { float c = dist_in[idx - nx] + step_v; if (c < best) best = c; }
-    if (gy < ry1) { float c = dist_in[idx + nx] + step_v; if (c < best) best = c; }
+    if (gx > rx0) { float c = w5_dist_in(dist_in, idx - 1) + step_h; if (c < best) best = c; }
+    if (gx < rx1) { float c = w5_dist_in(dist_in, idx + 1) + step_h; if (c < best) best = c; }
+    if (gy > ry0) { float c = w5_dist_in(dist_in, idx - nx) + step_v; if (c < best) best = c; }
+    if (gy < ry1) { float c = w5_dist_in(dist_in, idx + nx) + step_v; if (c < best) best = c; }
 
-    if (gx > rx0 && gy > ry0) { float c = dist_in[idx - nx - 1] + step_d; if (c < best) best = c; }
-    if (gx < rx1 && gy > ry0) { float c = dist_in[idx - nx + 1] + step_d; if (c < best) best = c; }
-    if (gx > rx0 && gy < ry1) { float c = dist_in[idx + nx - 1] + step_d; if (c < best) best = c; }
-    if (gx < rx1 && gy < ry1) { float c = dist_in[idx + nx + 1] + step_d; if (c < best) best = c; }
+    if (gx > rx0 && gy > ry0) { float c = w5_dist_in(dist_in, idx - nx - 1) + step_d; if (c < best) best = c; }
+    if (gx < rx1 && gy > ry0) { float c = w5_dist_in(dist_in, idx - nx + 1) + step_d; if (c < best) best = c; }
+    if (gx > rx0 && gy < ry1) { float c = w5_dist_in(dist_in, idx + nx - 1) + step_d; if (c < best) best = c; }
+    if (gx < rx1 && gy < ry1) { float c = w5_dist_in(dist_in, idx + nx + 1) + step_d; if (c < best) best = c; }
 
     const size_t xy_idx = (size_t)gy * (size_t)nx + (size_t)gx;
     if (via_ok[xy_idx] != 0) {
         for (int l2 = 0; l2 < nl; ++l2) {
             if (l2 == l) continue;
-            float c = dist_in[(size_t)l2 * plane + xy_idx] + via_cost;
+            float c = w5_dist_in(dist_in, (size_t)l2 * plane + xy_idx) + via_cost;
             if (c < best) best = c;
         }
     }
 
-    dist_out[idx] = best;
-    if (best < cur - 1e-4f) {
+    if (best < W5_FINITE_MAX) w5_dist_out(dist_out, idx, best);
+    if (best < w5_dist_in(dist_in, idx) - 1e-4f) {
         *changed_flag = 1;
     }
 }
 
 extern "C" __global__
 void wavefront_relax_resident(
-    const float* __restrict__ dist_in,
-    float* __restrict__ dist_out,
+    const dist_t* __restrict__ dist_in,
+    dist_t* __restrict__ dist_out,
     const unsigned char* __restrict__ hard_perm,
     const unsigned char* __restrict__ hard_hole,
     const short* __restrict__ static_neck,
@@ -199,14 +270,14 @@ void wavefront_relax_resident(
     const size_t xy_idx = (size_t)gy * (size_t)nx + (size_t)gx;
     const size_t idx = (size_t)l * plane + xy_idx;
 
-    const float cur = dist_in[idx];
+    const float cur = w5_dist_in(dist_in, idx);
     const bool is_term = (term_open[idx] != 0);
     bool pass = is_term || (hard_perm[idx] == 0 && static_neck[idx] <= 0);
     if (strict_hard && !is_term && demand_trk[idx] > 0) {
         pass = false;
     }
     if (!pass) {
-        dist_out[idx] = cur;
+        w5_dist_out(dist_out, idx, cur);
         return;
     }
 
@@ -220,20 +291,20 @@ void wavefront_relax_resident(
         mult *= wide_pen;
     }
 
-    float best = cur;
+    float best = (cur < W5_FINITE_MAX) ? cur : 1.0e30f;
     const float step_h = pitch * h_pen[l] * mult;
     const float step_v = pitch * v_pen[l] * mult;
     const float step_d = pitch * 1.41421356f * 0.5f * (h_pen[l] + v_pen[l]) * mult;
 
-    if (gx > rx0) { float c = dist_in[idx - 1] + step_h; if (c < best) best = c; }
-    if (gx < rx1) { float c = dist_in[idx + 1] + step_h; if (c < best) best = c; }
-    if (gy > ry0) { float c = dist_in[idx - nx] + step_v; if (c < best) best = c; }
-    if (gy < ry1) { float c = dist_in[idx + nx] + step_v; if (c < best) best = c; }
+    if (gx > rx0) { float c = w5_dist_in(dist_in, idx - 1) + step_h; if (c < best) best = c; }
+    if (gx < rx1) { float c = w5_dist_in(dist_in, idx + 1) + step_h; if (c < best) best = c; }
+    if (gy > ry0) { float c = w5_dist_in(dist_in, idx - nx) + step_v; if (c < best) best = c; }
+    if (gy < ry1) { float c = w5_dist_in(dist_in, idx + nx) + step_v; if (c < best) best = c; }
 
-    if (gx > rx0 && gy > ry0) { float c = dist_in[idx - nx - 1] + step_d; if (c < best) best = c; }
-    if (gx < rx1 && gy > ry0) { float c = dist_in[idx - nx + 1] + step_d; if (c < best) best = c; }
-    if (gx > rx0 && gy < ry1) { float c = dist_in[idx + nx - 1] + step_d; if (c < best) best = c; }
-    if (gx < rx1 && gy < ry1) { float c = dist_in[idx + nx + 1] + step_d; if (c < best) best = c; }
+    if (gx > rx0 && gy > ry0) { float c = w5_dist_in(dist_in, idx - nx - 1) + step_d; if (c < best) best = c; }
+    if (gx < rx1 && gy > ry0) { float c = w5_dist_in(dist_in, idx - nx + 1) + step_d; if (c < best) best = c; }
+    if (gx > rx0 && gy < ry1) { float c = w5_dist_in(dist_in, idx + nx - 1) + step_d; if (c < best) best = c; }
+    if (gx < rx1 && gy < ry1) { float c = w5_dist_in(dist_in, idx + nx + 1) + step_d; if (c < best) best = c; }
 
     const bool vok = (own_via_open[xy_idx] != 0) ||
         (hard_hole[xy_idx] == 0 && static_via[xy_idx] <= 0 && demand_drl[xy_idx] <= 0 &&
@@ -244,13 +315,13 @@ void wavefront_relax_resident(
             : 0.0f;
         for (int l2 = 0; l2 < nl; ++l2) {
             if (l2 == l) continue;
-            float c = dist_in[(size_t)l2 * plane + xy_idx] + via_cost + v_cong;
+            float c = w5_dist_in(dist_in, (size_t)l2 * plane + xy_idx) + via_cost + v_cong;
             if (c < best) best = c;
         }
     }
 
-    dist_out[idx] = best;
-    if (best < cur - 1e-4f) {
+    if (best < W5_FINITE_MAX) w5_dist_out(dist_out, idx, best);
+    if (best < w5_dist_in(dist_in, idx) - 1e-4f) {
         *changed_flag = 1;
         blk_active_next[blk_idx] = 1;
     }
@@ -302,7 +373,7 @@ void compact_run_blocks(
 
 extern "C" __global__
 void backtrack_resident_kernel(
-    const float* __restrict__ dist,
+    const dist_t* __restrict__ dist,
     const unsigned char* __restrict__ hard_hole,
     const short* __restrict__ static_via,
     const short* __restrict__ demand_via,
@@ -328,7 +399,7 @@ void backtrack_resident_kernel(
         int tx = targets[i * 3 + 1];
         int ty = targets[i * 3 + 2];
         if (tl >= 0 && tl < nl && tx >= 0 && tx < nx && ty >= 0 && ty < ny) {
-            float v = dist[(size_t)tl * plane + (size_t)ty * nx + tx];
+            float v = w5_dist_in(dist, (size_t)tl * plane + (size_t)ty * nx + tx);
             if (v < best_v) {
                 best_v = v;
                 best_l = tl; best_gy = ty; best_gx = tx;
@@ -362,7 +433,7 @@ void backtrack_resident_kernel(
             int nx_c = gx + dxs[d];
             int ny_c = gy + dys[d];
             if (nx_c >= 0 && nx_c < nx && ny_c >= 0 && ny_c < ny) {
-                float nv = dist[(size_t)l * plane + (size_t)ny_c * nx + nx_c];
+                float nv = w5_dist_in(dist, (size_t)l * plane + (size_t)ny_c * nx + nx_c);
                 if (nv < next_v || (nv <= next_v + 1e-6f && next_kind > 0)) {
                     next_v = nv; next_kind = 0;
                     nl_best = l; ngy_best = ny_c; ngx_best = nx_c;
@@ -377,7 +448,7 @@ void backtrack_resident_kernel(
         if (vok) {
             for (int l2 = 0; l2 < nl; ++l2) {
                 if (l2 == l) continue;
-                float nv = dist[(size_t)l2 * plane + xy_idx];
+                float nv = w5_dist_in(dist, (size_t)l2 * plane + xy_idx);
                 if (nv < next_v - 1e-6f) {
                     next_v = nv; next_kind = 1;
                     nl_best = l2; ngy_best = gy; ngx_best = gx;
@@ -444,14 +515,14 @@ void scatter_add_i16_roi_const(
 
 extern "C" __global__
 void init_batch_rois_kernel(
-    float* __restrict__ dist_a,
-    float* __restrict__ dist_b,
+    dist_t* __restrict__ dist_a,
+    dist_t* __restrict__ dist_b,
     const int nl,
     const int ny,
     const int nx,
     const int num_tasks,
     const int* __restrict__ rois,
-    const float inf_val
+    const dist_t inf_val
 ) {
     const int task_id = (int)blockIdx.z / nl;
     const int l       = (int)blockIdx.z % nl;
@@ -464,8 +535,8 @@ void init_batch_rois_kernel(
     const int gy = ry0 + (int)blockIdx.y * (int)blockDim.y + (int)threadIdx.y;
     if (gx > rx1 || gy > ry1) return;
     const size_t idx = ((size_t)l * (size_t)ny + (size_t)gy) * (size_t)nx + (size_t)gx;
-    dist_a[idx] = inf_val;
-    dist_b[idx] = inf_val;
+    w5_dist_out(dist_a, idx, inf_val);
+    w5_dist_out(dist_b, idx, inf_val);
 }
 
 extern "C" __global__
@@ -473,8 +544,8 @@ void seed_batch_sources_kernel(
     const int* __restrict__ all_src,
     const int* __restrict__ src_task_ids,
     const int n_src,
-    float* __restrict__ dist_a,
-    float* __restrict__ dist_b,
+    dist_t* __restrict__ dist_a,
+    dist_t* __restrict__ dist_b,
     const int* __restrict__ rois,
     const int nl,
     const int ny,
@@ -497,8 +568,8 @@ void seed_batch_sources_kernel(
     const int ry1 = rois[t * 4 + 3];
     if (l < 0 || l >= nl || gx < rx0 || gx > rx1 || gy < ry0 || gy > ry1) return;
     const size_t idx = ((size_t)l * (size_t)ny + (size_t)gy) * (size_t)nx + (size_t)gx;
-    dist_a[idx] = 0.0f;
-    dist_b[idx] = 0.0f;
+    w5_dist_out(dist_a, idx, 0.0f);
+    w5_dist_out(dist_b, idx, 0.0f);
     if (use_blk_skip) {
         const int blk_off = task_blk_meta[t * 3 + 0];
         const int gd_x    = task_blk_meta[t * 3 + 1];
@@ -514,8 +585,8 @@ void seed_batch_sources_kernel(
 
 extern "C" __global__
 void wavefront_relax_batch_resident(
-    const float* __restrict__ dist_in,
-    float* __restrict__ dist_out,
+    const dist_t* __restrict__ dist_in,
+    dist_t* __restrict__ dist_out,
     const unsigned char* __restrict__ hard_perm,
     const unsigned char* __restrict__ hard_hole,
     const short* __restrict__ static_neck,
@@ -605,7 +676,7 @@ void wavefront_relax_batch_resident(
     const size_t xy_idx = (size_t)gy * (size_t)nx + (size_t)gx;
     const size_t idx = (size_t)l * plane + xy_idx;
 
-    const float cur = dist_in[idx];
+    const float cur = w5_dist_in(dist_in, idx);
     const int strict_hard = strict_hards[task_id];
     const bool is_term = (term_open[idx] != 0);
     bool pass = is_term || (hard_perm[idx] == 0 && static_neck[idx] <= 0);
@@ -613,7 +684,7 @@ void wavefront_relax_batch_resident(
         pass = false;
     }
     if (!pass) {
-        dist_out[idx] = cur;
+        w5_dist_out(dist_out, idx, cur);
         return;
     }
 
@@ -631,20 +702,20 @@ void wavefront_relax_batch_resident(
         mult *= wide_pen;
     }
 
-    float best = cur;
+    float best = (cur < W5_FINITE_MAX) ? cur : 1.0e30f;
     const float step_h = pitch * h_pen[l] * mult;
     const float step_v = pitch * v_pen[l] * mult;
     const float step_d = pitch * 1.41421356f * 0.5f * (h_pen[l] + v_pen[l]) * mult;
 
-    if (gx > rx0) { float c = dist_in[idx - 1] + step_h; if (c < best) best = c; }
-    if (gx < rx1) { float c = dist_in[idx + 1] + step_h; if (c < best) best = c; }
-    if (gy > ry0) { float c = dist_in[idx - nx] + step_v; if (c < best) best = c; }
-    if (gy < ry1) { float c = dist_in[idx + nx] + step_v; if (c < best) best = c; }
+    if (gx > rx0) { float c = w5_dist_in(dist_in, idx - 1) + step_h; if (c < best) best = c; }
+    if (gx < rx1) { float c = w5_dist_in(dist_in, idx + 1) + step_h; if (c < best) best = c; }
+    if (gy > ry0) { float c = w5_dist_in(dist_in, idx - nx) + step_v; if (c < best) best = c; }
+    if (gy < ry1) { float c = w5_dist_in(dist_in, idx + nx) + step_v; if (c < best) best = c; }
 
-    if (gx > rx0 && gy > ry0) { float c = dist_in[idx - nx - 1] + step_d; if (c < best) best = c; }
-    if (gx < rx1 && gy > ry0) { float c = dist_in[idx - nx + 1] + step_d; if (c < best) best = c; }
-    if (gx > rx0 && gy < ry1) { float c = dist_in[idx + nx - 1] + step_d; if (c < best) best = c; }
-    if (gx < rx1 && gy < ry1) { float c = dist_in[idx + nx + 1] + step_d; if (c < best) best = c; }
+    if (gx > rx0 && gy > ry0) { float c = w5_dist_in(dist_in, idx - nx - 1) + step_d; if (c < best) best = c; }
+    if (gx < rx1 && gy > ry0) { float c = w5_dist_in(dist_in, idx - nx + 1) + step_d; if (c < best) best = c; }
+    if (gx > rx0 && gy < ry1) { float c = w5_dist_in(dist_in, idx + nx - 1) + step_d; if (c < best) best = c; }
+    if (gx < rx1 && gy < ry1) { float c = w5_dist_in(dist_in, idx + nx + 1) + step_d; if (c < best) best = c; }
 
     const bool vok = (own_via_open[xy_idx] != 0) ||
         (hard_hole[xy_idx] == 0 && static_via[xy_idx] <= 0 && demand_drl[xy_idx] <= 0 &&
@@ -655,13 +726,13 @@ void wavefront_relax_batch_resident(
             : 0.0f;
         for (int l2 = 0; l2 < nl; ++l2) {
             if (l2 == l) continue;
-            float c = dist_in[(size_t)l2 * plane + xy_idx] + via_cost + v_cong;
+            float c = w5_dist_in(dist_in, (size_t)l2 * plane + xy_idx) + via_cost + v_cong;
             if (c < best) best = c;
         }
     }
 
-    dist_out[idx] = best;
-    if (best < cur - 1e-4f) {
+    if (best < W5_FINITE_MAX) w5_dist_out(dist_out, idx, best);
+    if (best < w5_dist_in(dist_in, idx) - 1e-4f) {
         task_changed[task_id] = 1;
         if (use_blk_skip) {
             blk_active_next[blk_idx] = 1;
@@ -671,8 +742,8 @@ void wavefront_relax_batch_resident(
 
 extern "C" __global__
 void backtrack_batch_resident_kernel(
-    const float* __restrict__ dist_a,
-    const float* __restrict__ dist_b,
+    const dist_t* __restrict__ dist_a,
+    const dist_t* __restrict__ dist_b,
     const int* __restrict__ task_buf_sel,
     const unsigned char* __restrict__ hard_hole,
     const short* __restrict__ static_via,
@@ -695,7 +766,7 @@ void backtrack_batch_resident_kernel(
     const int task_id = (int)blockIdx.x;
     if (task_id >= num_tasks) return;
 
-    const float* dist = (task_buf_sel[task_id] == 0) ? dist_a : dist_b;
+    const dist_t* dist = (task_buf_sel[task_id] == 0) ? dist_a : dist_b;
     const int strict_hard = strict_hards[task_id];
     const int rx0 = rois[task_id * 4 + 0];
     const int ry0 = rois[task_id * 4 + 1];
@@ -715,7 +786,7 @@ void backtrack_batch_resident_kernel(
         int tx = all_targets[i * 3 + 1];
         int ty = all_targets[i * 3 + 2];
         if (tl >= 0 && tl < nl && tx >= rx0 && tx <= rx1 && ty >= ry0 && ty <= ry1) {
-            float v = dist[(size_t)tl * plane + (size_t)ty * nx + tx];
+            float v = w5_dist_in(dist, (size_t)tl * plane + (size_t)ty * nx + tx);
             if (v < best_v) {
                 best_v = v;
                 best_l = tl; best_gy = ty; best_gx = tx;
@@ -749,7 +820,7 @@ void backtrack_batch_resident_kernel(
             int nx_c = gx + dxs[d];
             int ny_c = gy + dys[d];
             if (nx_c >= rx0 && nx_c <= rx1 && ny_c >= ry0 && ny_c <= ry1) {
-                float nv = dist[(size_t)l * plane + (size_t)ny_c * nx + nx_c];
+                float nv = w5_dist_in(dist, (size_t)l * plane + (size_t)ny_c * nx + nx_c);
                 if (nv < next_v || (nv <= next_v + 1e-6f && next_kind > 0)) {
                     next_v = nv; next_kind = 0;
                     nl_best = l; ngy_best = ny_c; ngx_best = nx_c;
@@ -764,7 +835,7 @@ void backtrack_batch_resident_kernel(
         if (vok) {
             for (int l2 = 0; l2 < nl; ++l2) {
                 if (l2 == l) continue;
-                float nv = dist[(size_t)l2 * plane + xy_idx];
+                float nv = w5_dist_in(dist, (size_t)l2 * plane + xy_idx);
                 if (nv < next_v - 1e-6f) {
                     next_v = nv; next_kind = 1;
                     nl_best = l2; ngy_best = gy; ngx_best = gx;
@@ -792,7 +863,7 @@ void backtrack_batch_resident_kernel(
 // check instead of downloading all target distances + changed flags.
 extern "C" __global__
 void batch_convergence_reduce(
-    const float* __restrict__ dist,
+    const dist_t* __restrict__ dist,
     const int* __restrict__ targets,
     const int* __restrict__ tgt_offsets,
     int* __restrict__ task_active,
@@ -823,9 +894,9 @@ void batch_convergence_reduce(
         const int gx = targets[k * 3 + 1];
         int flat = l * plane_size + gy * nx + gx;
         if (flat < 0) flat = 0; else if (flat > max_flat) flat = max_flat;
-        if (best_flat < 0 || dist[flat] < dist[best_flat]) best_flat = flat;
+        if (best_flat < 0 || w5_dist_in(dist, flat) < w5_dist_in(dist, best_flat)) best_flat = flat;
     }
-    float best_t = (best_flat >= 0) ? dist[best_flat] : inf_cost;
+    float best_t = (best_flat >= 0) ? (float)w5_dist_in(dist, best_flat) : inf_cost;
     bool stop = false;
     if (best_t < inf_cost * 0.5f) {
         if (best_t >= last_best[t] - 1e-3f) stable_hits[t] += 1;
@@ -850,7 +921,17 @@ _MOD = None
 def _get_cuda_mod():
     global _MOD
     if _MOD is None and HAS_CUPY:
-        _MOD = cp.RawModule(code=_CUDA_SRC)
+        _opts = ["-DWAVE5_FP16"] if _DIST_CPP == "half" else []
+        if _DIST_CPP == "half":
+            _sp = os.path.dirname(cp.__file__)
+            _fp16_inc = os.path.join(_sp, "nvidia", "cuda_runtime", "include")
+            if not os.path.isfile(os.path.join(_fp16_inc, "cuda_fp16.h")):
+                _fp16_inc = os.path.join(os.path.dirname(_sp), "nvidia", "cuda_runtime", "include")
+            if os.path.isfile(os.path.join(_fp16_inc, "cuda_fp16.h")):
+                _opts.append("-I" + _fp16_inc)
+            else:
+                _opts.append("-I" + os.path.join(os.path.dirname(os.path.dirname(cp.__file__)), "_core", "include", "cupy"))
+        _MOD = cp.RawModule(code=_CUDA_SRC, options=tuple(_opts))
     return _MOD
 
 
@@ -938,10 +1019,12 @@ class FusedWavefrontSolver:
         self.nl, self.ny, self.nx = nl, ny, nx
         self.pitch = float(pitch_mil)
         xp = ctx.xp
-        self.dist_a = xp.full((nl, ny, nx), INF_COST, dtype=xp.float32)
-        self.dist_b = xp.full((nl, ny, nx), INF_COST, dtype=xp.float32)
-        self.h_pen = xp.ones((nl,), dtype=xp.float32)
-        self.v_pen = xp.ones((nl,), dtype=xp.float32)
+        self.dist_a = xp.full((nl, ny, nx), _DIST_INF, dtype=_DIST_DTYPE)
+        self.dist_b = xp.full((nl, ny, nx), _DIST_INF, dtype=_DIST_DTYPE)
+        self.h_pen = np.ones((nl,), dtype=np.float32)
+        self.v_pen = np.ones((nl,), dtype=np.float32)
+        self._h_pen_dev = xp.ones((nl,), dtype=xp.float32)
+        self._v_pen_dev = xp.ones((nl,), dtype=xp.float32)
         self._batch_path_buf = None
         self._batch_path_lens = None
         if ctx.use_gpu:
@@ -957,10 +1040,23 @@ class FusedWavefrontSolver:
             self._blk_list = cp.zeros((self._blk_total_max,), dtype=cp.int32)
             self._blk_count = cp.zeros((1,), dtype=cp.int32)
 
+    def _fill_dist(self, val: float, sl: Optional[Tuple[slice, slice, slice]] = None) -> None:
+        """Reset distance buffer(s) to the INF sentinel."""
+        if sl is None:
+            self.dist_a.fill(val)
+            self.dist_b.fill(val)
+        else:
+            self.dist_a[sl] = val
+            self.dist_b[sl] = val
+
     def set_layer_penalties(self, h_multipliers: Sequence[float], v_multipliers: Sequence[float]) -> None:
         xp = self.ctx.xp
-        self.h_pen = xp.asarray(h_multipliers, dtype=xp.float32)
-        self.v_pen = xp.asarray(v_multipliers, dtype=xp.float32)
+        self.h_pen = np.asarray(h_multipliers, dtype=np.float32)
+        self.v_pen = np.asarray(v_multipliers, dtype=np.float32)
+        if self.ctx.use_gpu:
+            self._h_pen_dev = cp.asarray(self.h_pen)
+            self._v_pen_dev = cp.asarray(self.v_pen)
+            cp.get_default_memory_pool().free_all_blocks()
 
     def solve_sssp(
         self,
@@ -979,8 +1075,7 @@ class FusedWavefrontSolver:
         rx0, ry0 = max(0, rx0), max(0, ry0)
         rx1, ry1 = min(self.nx - 1, rx1), min(self.ny - 1, ry1)
 
-        self.dist_a.fill(INF_COST)
-        self.dist_b.fill(INF_COST)
+        self._fill_dist(_DIST_INF)
         for l, gx, gy in sources:
             if 0 <= l < self.nl and 0 <= gx < self.nx and 0 <= gy < self.ny:
                 self.dist_a[l, gy, gx] = 0.0
@@ -1007,7 +1102,7 @@ class FusedWavefrontSolver:
                     block_dim,
                     (
                         src_buf, dst_buf, pass_u8, vok_u8, cell_mult_f32,
-                        self.h_pen, self.v_pen,
+                        self._h_pen_dev, self._v_pen_dev,
                         np.int32(self.nl), np.int32(self.ny), np.int32(self.nx),
                         np.float32(self.pitch), np.float32(via_cost),
                         np.int32(rx0), np.int32(ry0), np.int32(rx1), np.int32(ry1),
@@ -1098,8 +1193,7 @@ class FusedWavefrontSolver:
             )
 
         # Reset ONLY the ROI slice of dist_a & dist_b (not the full 65 MB tensor!)
-        self.dist_a[:, ry0 : ry1 + 1, rx0 : rx1 + 1] = INF_COST
-        self.dist_b[:, ry0 : ry1 + 1, rx0 : rx1 + 1] = INF_COST
+        self._fill_dist(_DIST_INF, (slice(None), slice(ry0, ry1 + 1), slice(rx0, rx1 + 1)))
 
         sl = sources_arr_dev[:, 0]
         sx = sources_arr_dev[:, 1]
@@ -1151,7 +1245,7 @@ class FusedWavefrontSolver:
             static_neck_dev, static_wide_dev, static_via_dev,               # 4, 5, 6
             demand_trk_dev, demand_via_dev, demand_drl_dev,                 # 7, 8, 9
             term_open_dev, own_via_open_dev,                                # 10, 11
-            history_dev, self.h_pen, self.v_pen,                            # 12, 13, 14
+            history_dev, self._h_pen_dev, self._v_pen_dev,                  # 12, 13, 14
             np.int32(self.nl), np.int32(self.ny), np.int32(self.nx),        # 15, 16, 17
             np.float32(self.pitch), np.float32(via_cost),                   # 18, 19
             np.float32(p_fac), np.float32(wide_pen), strict_i,              # 20, 21, 22
@@ -1181,7 +1275,7 @@ class FusedWavefrontSolver:
         if use_compact:
             args[i_use] = np.int32(1)
 
-        last_best = INF_COST
+        last_best = _DIST_INF
         stable_hits = 0
         for it in range(1, eff_max_iters + 1):
             if it % check_every == 0:
@@ -1207,7 +1301,7 @@ class FusedWavefrontSolver:
             blk_prev, blk_next = blk_next, blk_prev
             if it % check_every == 0:
                 best_t = float(src_buf.ravel()[tgt_flat].min())
-                if best_t < INF_COST * 0.5:
+                if best_t < _DIST_INF * 0.5:
                     if best_t >= last_best - 1e-3:
                         stable_hits += 1
                     else:
@@ -1406,7 +1500,7 @@ class FusedWavefrontSolver:
             (
                 self.dist_a, self.dist_b,
                 np.int32(self.nl), np.int32(self.ny), np.int32(self.nx),
-                np.int32(num_tasks), rois_dev, np.float32(INF_COST),
+                np.int32(num_tasks), rois_dev, np.float32(_DIST_INF),
             ),
         )
 
@@ -1446,7 +1540,7 @@ class FusedWavefrontSolver:
             static_neck_dev, static_wide_dev, static_via_dev,               # 4, 5, 6
             demand_trk_dev, demand_via_dev, demand_drl_dev,                 # 7, 8, 9
             term_open_dev, own_via_open_dev,                                # 10, 11
-            history_dev, self.h_pen, self.v_pen,                            # 12, 13, 14
+            history_dev, self._h_pen_dev, self._v_pen_dev,                  # 12, 13, 14
             np.int32(self.nl), np.int32(self.ny), np.int32(self.nx),        # 15, 16, 17
             np.float32(self.pitch), np.int32(num_tasks),                    # 18, 19
             rois_dev, via_costs_dev, p_facs_dev, wide_pens_dev,             # 20, 21, 22, 23
@@ -1462,12 +1556,12 @@ class FusedWavefrontSolver:
         persistent = bool(_CUDA_PERSISTENT and _PERSISTENT_STRIDE > 0)
         if persistent:
             eff_check = max(1, int(_PERSISTENT_STRIDE))
-        last_best = [INF_COST] * num_tasks
+        last_best = [_DIST_INF] * num_tasks
         stable_hits = [0] * num_tasks
         task_done_buf = np.zeros((num_tasks,), dtype=np.int32)
         max_eff_iters = max(eff_max_iters_list)
         if persistent:
-            last_best_dev = cp.full((num_tasks,), np.float32(INF_COST), dtype=cp.float32)
+            last_best_dev = cp.full((num_tasks,), np.float32(_DIST_INF), dtype=np.float32)
             stable_hits_dev = cp.zeros((num_tasks,), dtype=cp.int32)
             done_sel_dev = cp.zeros((num_tasks,), dtype=cp.int32)
             done_count_dev = cp.zeros((1,), dtype=cp.int32)
@@ -1502,7 +1596,7 @@ class FusedWavefrontSolver:
                             np.int32(num_tasks), np.int32(self.ny * self.nx),
                             np.int32(self.nx), np.int32(max_flat),
                             np.int32(cur_buf_idx), np.int32(it),
-                            np.float32(INF_COST),
+                            np.float32(_DIST_INF),
                         ),
                     )
                     if int(done_count_dev[0]) > 0:
@@ -1522,9 +1616,9 @@ class FusedWavefrontSolver:
                         if task_active_cpu[t] == 0:
                             continue
                         ts, te = int(tgt_offsets_cpu[t]), int(tgt_offsets_cpu[t + 1])
-                        best_t = float(tgt_vals[ts:te].min()) if te > ts else INF_COST
+                        best_t = float(tgt_vals[ts:te].min()) if te > ts else _DIST_INF
                         stop_t = False
-                        if best_t < INF_COST * 0.5:
+                        if best_t < _DIST_INF * 0.5:
                             if best_t >= last_best[t] - 1e-3:
                                 stable_hits[t] += 1
                             else:
@@ -1648,10 +1742,13 @@ class FusedWavefrontSolver:
             return [self.route_resident_gpu(**spec) for spec in batch_specs]
 
         clones: List[FusedWavefrontSolver] = []
+        clone_limit = _vram_arena.BATCH_CLONE_LIMIT
+        if clone_limit > 0 and len(batch_specs) > clone_limit:
+            return [self.route_resident_gpu(**spec) for spec in batch_specs]
 
         def _release_clones() -> None:
             for clone in clones:
-                for name in ("dist_a", "dist_b", "h_pen", "v_pen",
+                for name in ("dist_a", "dist_b", "h_pen", "v_pen", "_h_pen_dev", "_v_pen_dev",
                              "_changed", "_path_buf", "_path_len",
                              "_blk_a", "_blk_b", "_blk_list", "_blk_count",
                              "_batch_path_buf", "_batch_path_lens"):
@@ -1666,6 +1763,8 @@ class FusedWavefrontSolver:
                 )
                 clone.h_pen = self.h_pen
                 clone.v_pen = self.v_pen
+                clone._h_pen_dev = self._h_pen_dev
+                clone._v_pen_dev = self._v_pen_dev
                 clones.append(clone)
         except Exception:
             # VRAM pressure: release any partially allocated clones before serial fallback.
@@ -1746,7 +1845,7 @@ class FusedWavefrontSolver:
         # cap sweeps for the offline fallback while keeping convergence checks.
         eff_max = min(max_iters, (rx1 - rx0) + (ry1 - ry0) + 180, 160)
         check_every = 4
-        last_best, stable = INF_COST, 0
+        last_best, stable = _DIST_INF, 0
         for it in range(1, eff_max + 1):
             cur = dist[:, sl, sx]
             prev = cur.copy()
@@ -1766,7 +1865,7 @@ class FusedWavefrontSolver:
             if it % check_every == 0 or it % 4 == 0:
                 best_t = float(cur[tgt[:, 0], tgt[:, 2] - ry0, tgt[:, 1] - rx0].min())
                 changed = bool(np.any(cur < prev - 1e-4))
-                if best_t < INF_COST * 0.5:
+                if best_t < _DIST_INF * 0.5:
                     stable = stable + 1 if best_t >= last_best - 1e-3 else 0
                     last_best = best_t
                     if stable >= 1:
@@ -1823,7 +1922,7 @@ class FusedWavefrontSolver:
             if 0 <= l < self.nl and 0 <= gx < self.nx and 0 <= gy < self.ny:
                 v = float(dist_cpu[l, gy, gx])
                 key = (v, l, gy, gx)
-                if v < INF_COST * 0.5 and (best_tgt is None or key < best_tgt):
+                if v < _DIST_INF * 0.5 and (best_tgt is None or key < best_tgt):
                     best_tgt = key
         if best_tgt is None:
             return None
