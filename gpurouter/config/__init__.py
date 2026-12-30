@@ -35,7 +35,90 @@ INFRA_KEYS = frozenset(("GPUROUTER_BACKEND", "GPUROUTER_EEXT_PATH", "GPUROUTER_C
                         "GPUROUTER_ASCII_ROOT", "GPUROUTER_PYTHON",
                         "GPUROUTER_IPC_WIDTH_SKIP_BOARDS",
                         "GPUROUTER_AUTO_VRAM_GUARD", "GPUROUTER_AUTO_VRAM_GUARD_FRACTION",
-                        "GPUROUTER_AUTO_VRAM_GUARD_CAP_MB", "GPUROUTER_IPC_ADAPTIVE_RELAX"))
+                        "GPUROUTER_AUTO_VRAM_GUARD_CAP_GB", "GPUROUTER_AUTO_VRAM_GUARD_CAP_MB",
+                        "GPUROUTER_IPC_ADAPTIVE_RELAX",
+                        "GPUROUTER_V24_RUST_DRC", "GPUROUTER_V24_RUST_CORRIDOR"))
+
+#: v2.4.0 verified default-ON acceleration switches injected at runtime
+#: by UI server and CLI route entrypoints (callers can explicitly pass "0" / "shadow").
+V23_DEFAULT_ON_ENV: Dict[str, str] = {
+    "GPUROUTER_FAST_WAVEFRONT": "1",
+    "GPUROUTER_FAST_RASTER": "1",
+    "GPUROUTER_L2_PERSISTENT": "1",
+    "GPUROUTER_V23_DEDUP_DRC": "1",
+    "GPUROUTER_V23_NATIVE_HALO": "1",
+    "GPUROUTER_V23_FAST_DEMAND": "1",
+    "GPUROUTER_AUTO_VRAM_GUARD": "1",
+    "GPUROUTER_V24_RUST_DRC": "1",
+    "GPUROUTER_V24_RUST_CORRIDOR": "1",
+}
+
+V24_DEFAULT_ON_ENV: Dict[str, str] = V23_DEFAULT_ON_ENV
+
+#: v2.3/v2.4 experimental switches that MUST stay OFF by default.
+V23_DEFAULT_OFF_ENV: Dict[str, str] = {
+    "GPUROUTER_V23_FAST_CPU3": "0",
+    "GPUROUTER_V23_DIR_SMEM_CONE": "0",
+    "GPUROUTER_V23_COLLAPSE_MICRO_STAIR": "0",
+}
+
+V24_DEFAULT_OFF_ENV: Dict[str, str] = V23_DEFAULT_OFF_ENV
+
+
+def inject_v23_default_env(
+    overrides: Optional[Dict[str, str]] = None,
+    *,
+    vram_limit_gb: Optional[int] = None,
+    inherited_env: Optional[Mapping[str, Any]] = None,
+) -> Dict[str, str]:
+    """Return a copy of ``overrides`` populated with v2.3 runtime defaults.
+
+    Any key already present in ``overrides`` (or explicitly set in
+    ``inherited_env``, e.g. ``GPUROUTER_FAST_WAVEFRONT=0``) wins over the
+    default.  ``vram_limit_gb`` is clamped into ``[1, 124]`` (default ``6``).
+    """
+    out: Dict[str, str] = dict(overrides or {})
+    src = inherited_env or {}
+    for k, default_v in (*V23_DEFAULT_ON_ENV.items(), *V23_DEFAULT_OFF_ENV.items()):
+        if k in out:
+            continue
+        if k in src and str(src[k]).strip() != "":
+            out[k] = str(src[k]).strip()
+        else:
+            out[k] = default_v
+    if vram_limit_gb is not None:
+        gb = max(1, min(124, int(vram_limit_gb)))
+        out["GPUROUTER_AUTO_VRAM_GUARD_CAP_GB"] = str(gb)
+        out["GPUROUTER_AUTO_VRAM_GUARD_CAP_MB"] = str(gb * 1024)
+    else:
+        if "GPUROUTER_AUTO_VRAM_GUARD_CAP_GB" not in out:
+            if "GPUROUTER_AUTO_VRAM_GUARD_CAP_GB" in src and str(src["GPUROUTER_AUTO_VRAM_GUARD_CAP_GB"]).strip() != "":
+                gb_raw = src["GPUROUTER_AUTO_VRAM_GUARD_CAP_GB"]
+                try:
+                    gb = max(1, min(124, int(round(float(str(gb_raw).strip())))))
+                except (TypeError, ValueError):
+                    gb = 6
+                out["GPUROUTER_AUTO_VRAM_GUARD_CAP_GB"] = str(gb)
+            else:
+                out["GPUROUTER_AUTO_VRAM_GUARD_CAP_GB"] = "6"
+        if "GPUROUTER_AUTO_VRAM_GUARD_CAP_MB" not in out:
+            if "GPUROUTER_AUTO_VRAM_GUARD_CAP_MB" in src and str(src["GPUROUTER_AUTO_VRAM_GUARD_CAP_MB"]).strip() != "":
+                mb_raw = src["GPUROUTER_AUTO_VRAM_GUARD_CAP_MB"]
+                try:
+                    mb = max(1024, min(124 * 1024, int(round(float(str(mb_raw).strip())))))
+                except (TypeError, ValueError):
+                    mb = int(out["GPUROUTER_AUTO_VRAM_GUARD_CAP_GB"]) * 1024
+                out["GPUROUTER_AUTO_VRAM_GUARD_CAP_MB"] = str(mb)
+            else:
+                try:
+                    gb = max(1, min(124, int(round(float(out["GPUROUTER_AUTO_VRAM_GUARD_CAP_GB"])))))
+                except (TypeError, ValueError):
+                    gb = 6
+                out["GPUROUTER_AUTO_VRAM_GUARD_CAP_MB"] = str(gb * 1024)
+    return out
+
+
+inject_v24_default_env = inject_v23_default_env
 
 #: The complete P1 switch set.  P3 diagnostic / tuning switches are never
 #: exported by a product preset.

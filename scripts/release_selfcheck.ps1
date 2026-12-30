@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   GPURouter v2.0 clean-install self-check (read-only, pure CPU, MITNC-1.0).
 .DESCRIPTION
@@ -76,7 +76,7 @@ if (Test-Path $eext) {
     $zipBytes = [System.IO.Compression.ZipFile]::OpenRead($eext)
     try {
         $names = @($zipBytes.Entries | ForEach-Object { $_.FullName })
-        $required = @("extension.json", "dist/index.js", "images/logo.png", "iframe/panel.html", "panel.html", "dist/panel.html")
+        $required = @("extension.json", "dist/index.js", "images/logo.png", "iframe/panel.html", "panel.html", "dist/panel.html", "README.md", "CHANGELOG.md", "LICENSE")
         $missing = @($required | Where-Object { $names -notcontains $_ })
         Add-Check ".eext archive integrity" ($missing.Count -eq 0) ("entries=" + $names.Count + " missing=" + [string]($missing -join ","))
     } finally { $zipBytes.Dispose() }
@@ -90,7 +90,7 @@ $c1Files = @(
     "gpurouter\feedback.py", "gpurouter\cli.py", "scripts\launch_gpurouter.bat",
     "gpurouter\web\sidebar.html", "gpurouter\web\panel.html"
 )
-$forbidden = @(':\Users\', ':\AI\GPU', ':\gpurouter\', ':\功放\')
+$forbidden = @('C:\Users\1\', 'C:\Users\Mayn\', 'D:\AI\GPU启发式布线软件\01', 'D:\功放\')
 $hits = @()
 foreach ($rel in $c1Files) {
     $p = Join-Path $Repo $rel

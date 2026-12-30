@@ -21,12 +21,8 @@ from typing import Any, Dict
 import pytest
 
 # --- ASCII-junction bootstrap (same pattern as tests/test_env_preflight.py) ---
-_PKG = None
-_candidates = glob.glob("E:/gpurouter/*/gpurouter/__init__.py")
-if _candidates:
-    _PKG = os.path.dirname(os.path.dirname(_candidates[0]))
-if not _PKG:
-    _PKG = str(Path(__file__).resolve().parents[1])
+# v2.3 P0 test-debt cleanup: resolve against this checkout, never a private E: mirror.
+_PKG = str(Path(__file__).resolve().parents[1])
 if _PKG not in sys.path:
     sys.path.insert(0, _PKG)
 
@@ -66,7 +62,7 @@ def test_eext_archive_is_valid_and_has_required_entries() -> None:
     assert resolution.path.is_file(), f"missing package: {resolution.path}"
     with zipfile.ZipFile(resolution.path) as archive:
         assert archive.testzip() is None
-        assert set(archive.namelist()) == {"extension.json", "dist/index.js", "images/logo.png", "iframe/panel.html", "panel.html", "dist/panel.html"}
+        assert set(archive.namelist()) == {"extension.json", "dist/index.js", "images/logo.png", "iframe/panel.html", "panel.html", "dist/panel.html", "README.md", "CHANGELOG.md", "LICENSE"}
         manifest = json.loads(archive.read("extension.json").decode("utf-8"))
         assert manifest["entry"] == "./dist/index"
         logo = archive.read("images/logo.png")
@@ -84,11 +80,11 @@ def test_manifest_meets_official_field_constraints() -> None:
     assert data["entry"] == "./dist/index"
     assert data["activationEvents"]["onStartupFinished"] is True
     assert data["engines"]["eda"].startswith("~")
-    assert data["license"] == "MIT"
+    assert data["license"] == "LicenseRef-MITNC-1.0"
     menu = data["headerMenus"]["pcb"][0]["menuItems"]
     assert {item["registerFn"] for item in menu} == {
-        # 2026-12-18: "openPanel" (the routing panel inside the EDA) joins the one verified menu group.
-        "dfmSafe", "route", "openPanel", "about"
+        # 2026-12-18: "openPanel"; 2026-12-24: "openMcpAccess" (MITNC-1.0 AI/MCP drawer).
+        "dfmSafe", "route", "openSidebar", "openPanel", "openMcpAccess", "about"
     }
     assert len(data["headerMenus"]["pcb"]) == 1  # one menu group is the shape verified on a real EDA
 

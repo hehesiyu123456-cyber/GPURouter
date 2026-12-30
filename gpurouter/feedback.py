@@ -17,8 +17,8 @@ from .gpu_gate import check_nvidia_gate, redact_diagnostics
 
 __all__ = ["GITHUB_ISSUES_REPO", "build_feedback_bundle", "build_issue_url"]
 
-#: Configurable repository slug — override with GPUROUTER_GITHUB_REPO if needed.
-DEFAULT_GITHUB_ISSUES_REPO = "hehesiyu123456-cyber/GPURouter"
+#: Configurable placeholder — owner sets GPUROUTER_GITHUB_REPO or edits here.
+DEFAULT_GITHUB_ISSUES_REPO = "OWNER/GPURouter"
 GITHUB_ISSUES_REPO = os.environ.get("GPUROUTER_GITHUB_REPO", DEFAULT_GITHUB_ISSUES_REPO).strip()
 
 ISSUE_TEMPLATES = ("bug-routing-failed", "bug-install", "feature-request")

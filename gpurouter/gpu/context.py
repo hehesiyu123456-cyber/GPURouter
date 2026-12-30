@@ -18,6 +18,47 @@ try:
     import warnings
     warnings.filterwarnings("ignore", message="CUDA path could not be detected.*", category=UserWarning)
     import cupy as cp  # type: ignore
+    # CuPy's elementwise JIT hardcodes an -I path containing non-ASCII
+    # characters on this host; NVRTC rejects those paths.  Mirror the small
+    # bundled header tree into an ASCII-only temp dir and rewrite -I options.
+    try:
+        from cupy.cuda import compiler as _cp_compiler
+        if not getattr(_cp_compiler, "_w5_nvrtc_ascii_patched", False):
+            import shutil as _shutil
+            import tempfile as _tempfile
+            _inc = os.path.join(os.path.dirname(cp.__file__), "_core", "include")
+            _cupy_hdrs = os.path.join(_inc, "cupy")
+            if os.path.isdir(_cupy_hdrs):
+                _tmp = _tempfile.mkdtemp(prefix="gpurouter_nvrtc_")
+                _dst = os.path.join(_tmp, "cupy")
+                _shutil.copytree(_cupy_hdrs, _dst)
+                for _sub in ("cub", "thrust", "libcudacxx"):
+                    _cccl = os.path.join(_cupy_hdrs, "_cccl", _sub)
+                    if os.path.isdir(_cccl):
+                        _shutil.copytree(_cccl, os.path.join(_tmp, _sub))
+                _rt_hdr = os.path.join(os.path.dirname(os.path.dirname(cp.__file__)), "nvidia", "cuda_runtime", "include")
+                if os.path.isfile(os.path.join(_rt_hdr, "cuda_fp16.h")):
+                    _shutil.copy2(os.path.join(_rt_hdr, "cuda_fp16.h"), os.path.join(_tmp, "cuda_fp16.h"))
+                _orig = _cp_compiler._compile_using_nvrtc_no_warning
+                def _patched(src, options=(), *args, **kwargs):
+                    fixed = []
+                    for o in options:
+                        s_o = str(o)
+                        if s_o.startswith("-I") and any(k in s_o for k in ("cupy", "nvidia")):
+                            if "cupy/_core/include" in s_o or "/cupy/" in s_o or "cupy\\" in s_o:
+                                fixed.append("-I" + _tmp.replace("\\", "/"))
+                                fixed.append("-I" + os.path.join(_tmp, "cub").replace("\\", "/"))
+                                fixed.append("-I" + os.path.join(_tmp, "thrust").replace("\\", "/"))
+                                fixed.append("-I" + os.path.join(_tmp, "libcudacxx").replace("\\", "/"))
+                            elif os.path.isdir(_rt_hdr):
+                                fixed.append("-I" + _rt_hdr.replace("\\", "/"))
+                        else:
+                            fixed.append(o)
+                    return _orig(src, tuple(fixed), *args, **kwargs)
+                _cp_compiler._compile_using_nvrtc_no_warning = _patched
+                _cp_compiler._w5_nvrtc_ascii_patched = True
+    except Exception:
+        pass
     from cupyx.scipy.ndimage import distance_transform_edt as gpu_edt  # type: ignore
     HAS_CUPY = True
 except Exception:

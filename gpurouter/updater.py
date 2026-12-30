@@ -86,7 +86,7 @@ def parse_version(v: str) -> Tuple[int, int, int, int, int, int]:
     """Parse a version tag into a comparable 6-tuple.
 
     Ordering guarantees:
-    ``2.0.0-alpha.1 < 2.0.0-beta == 2.0.0b0 < 2.0.0-beta.1 < 2.0.0-rc.1 < 2.0.0 < 2.1.0-beta < 2.1.0``.
+    ``2.0.0-alpha.1 < 2.0.0-beta == 2.0.0b0 < 2.0.0-beta.1 < 2.0.0-rc.1 < 2.0.0 < 2.1.0-beta < 2.1.0 < 2.2.0-beta < 2.2.0``.
     """
     m = _VERSION_RE.match((v or "").strip())
     if not m:

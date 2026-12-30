@@ -47,25 +47,9 @@ def test_phase2_default_gates_off():
     assert os.environ.get("GPUROUTER_CUDA_GRAPH", "0") in ("0", "1", "")
 
 
-def test_native_dedup_hash_matches_numpy(monkeypatch):
-    """P2-B hash dedup must equal np.unique+bincount (int16), original order."""
-    # Gate defaults OFF; force the native path for this equivalence test.
-    monkeypatch.setattr(_native, "CPP_STAMPS_ENABLED", True)
-    monkeypatch.setattr(_native, "_TRIED_LOAD", False)
-    rng = np.random.default_rng(20261215)
-    for n in (0, 1, 17, 3000):
-        lin = rng.integers(0, 800, size=n, dtype=np.int64)
-        w = rng.integers(1, 5, size=n).astype(np.float64)
-        uniq, inv = np.unique(lin, return_inverse=True)
-        expect = np.bincount(inv, weights=w).astype(np.int16)
-        got = _native.dedup_sum_i32f32(lin.astype(np.int32), w, 80)
-        if n == 0:
-            assert got is not None and got[0].size == 0
-            continue
-        ys, xs, counts = got
-        back = ys.astype(np.int64) * 80 + xs.astype(np.int64)
-        assert np.array_equal(back, uniq // 80 * 80 + uniq % 80)
-        assert np.array_equal(counts, expect)
+def test_native_dedup_hash_retired():
+    """v2.3 §4.1: gr_dedup_sum_i32f32 was 8x slower than NumPy; retired."""
+    assert _native.dedup_sum_i32f32(np.array([1, 2], dtype=np.int32), None, 80) is None
 
 
 @pytest.mark.skipif(
@@ -130,19 +114,12 @@ def test_geom_cache_bitwise_equal():
     assert ir._cached_circle(id(v), v.x, v.y, v.diameter * 0.5, 12) is cached
 
 
-def test_shapely_buffer_cache_bitwise_equal():
-    """The gated BaseGeometry.buffer patch must return bit-identical geometry."""
-    from shapely.geometry import Point, LineString
-    from shapely import equals_exact
-
-    # Install manually (gate OFF by default) and verify identity/equality.
-    assert _native.install_geometry_cache()
+def test_shapely_buffer_cache_retired():
+    """v2.3 §4.1: the id()-keyed BaseGeometry.buffer cache is disabled."""
+    assert _native.install_geometry_cache() is False
+    assert _native.maybe_install_geometry_cache() is False
+    from shapely.geometry import LineString
     g = LineString([(0, 0), (3, 4), (7, 1)])
     a = g.buffer(2.5, quad_segs=8, cap_style="round", join_style="round")
     b = g.buffer(2.5, quad_segs=8, cap_style="round", join_style="round")
-    assert a is b  # cache hit
-    assert equals_exact(a, LineString([(0, 0), (3, 4), (7, 1)]).buffer(
-        2.5, quad_segs=8, cap_style="round", join_style="round"), 0.0)
-    p = Point(1, 2)
-    assert equals_exact(p.buffer(3.0, quad_segs=12),
-                        Point(1, 2).buffer(3.0, quad_segs=12), 0.0)
+    assert a is not b  # no patch installed

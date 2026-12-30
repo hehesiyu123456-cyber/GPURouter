@@ -16,15 +16,39 @@ import sys
 import time
 from typing import Dict, Optional, Sequence
 
-from .config import HUMANLIKE_KEYS, apply_preset, normalize_preset, preset_snapshot
+from .config import (
+    HUMANLIKE_KEYS, apply_preset, inject_v23_default_env,
+    normalize_preset, preset_snapshot,
+)
+from .gpu.vram_arena import (
+    AUTO_VRAM_GUARD_DEFAULT_GB, clamp_vram_limit_gb,
+)
 from .core.beta_code_verifier import (
     BetaCodeLicensePolicy, load_saved_code, save_activated_code, verify_beta_code,
 )
 from .core.constraints import ConstraintsSet
 from .core.license_guard import DevUnrestrictedPolicy
+from .core.plugin_bus import load_open_engine_contracts
 from .drc.exact_drc import check_board_drc
-from .engine._drc_local import publishable_drc_summary
-from .engine.pipeline import EngineConfig, RoutingEngine, create_default_bus
+# v2.2 Plan A: the closed default engine (`gpurouter.engine`) is an optional
+# attachment.  In a pure open-source checkout the CLI (arena included) must
+# still run; the engine contracts fall back to the bundled
+# `engines/reference_stub` example engine.  With the official engine installed
+# this import is unchanged and nothing below takes effect.
+try:
+    from .engine._drc_local import publishable_drc_summary
+    from .engine.pipeline import EngineConfig, RoutingEngine, create_default_bus
+except ImportError:  # pure open-source checkout: no gpurouter/engine
+    _open_contracts = load_open_engine_contracts()
+    if _open_contracts is not None:
+        EngineConfig, RoutingEngine, create_default_bus = _open_contracts
+    else:
+        EngineConfig = RoutingEngine = create_default_bus = None
+
+    def publishable_drc_summary(drc_report, *args, **kwargs):
+        """Closed report-layer guard absent: the stub result carries no
+        closed-referee report, so publish ``None`` (never a fake pass)."""
+        return None
 from .gpu.context import ComputeContext
 from .io.ses_io import export_ses, load_ses
 from .telemetry import reset_progress
@@ -132,6 +156,13 @@ def cmd_route(args: argparse.Namespace) -> int:
             for key in HUMANLIKE_KEYS:
                 if key not in overrides and key in os.environ:
                     overrides[key] = os.environ[key]
+        raw_vram_gb = getattr(args, "vram_limit_gb", None)
+        vram_gb = clamp_vram_limit_gb(raw_vram_gb) if raw_vram_gb is not None else None
+        overrides = inject_v23_default_env(
+            overrides,
+            vram_limit_gb=vram_gb,
+            inherited_env=os.environ,
+        )
         active_env = apply_preset(preset, overrides)
     except ValueError as exc:
         print(f"[preset] {exc}", file=sys.stderr)
@@ -159,6 +190,14 @@ def cmd_route(args: argparse.Namespace) -> int:
         policy = BetaCodeLicensePolicy(beta_code=args.beta_code or load_saved_code())
     show_progress = bool(getattr(args, "progress", True)) and sys.stderr.isatty()
     tracker = reset_progress(on_change=_make_cli_progress_printer(show_progress))
+    if RoutingEngine is None:
+        print(
+            "[gpurouter] 闭源默认引擎未安装且 engines/reference_stub 回退不可用，"
+            "无法路由；请安装 GPURouter-v*.Setup.exe，或下载 "
+            "gpurouter-default-engine-cp312-win_amd64.zip 解压到 gpurouter/ 目录。",
+            file=sys.stderr,
+        )
+        return 2
     eng = RoutingEngine(config=cfg, license_policy=policy, progress=tracker)
     board = eng.bus.load_board(args.input)
     if getattr(args, "dfm_audit", False):
@@ -247,6 +286,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="S5-6: only print the DFM floor audit for this board, then exit")
     pr.add_argument("--corner-style", choices=("45", "90"), default="45",
                     help="拐角风格：45 = 45° 倒角 + 快捷弦；90 = 仅正交拐角")
+    pr.add_argument("--vram-limit-gb", type=float, default=None,
+                    help="显存上限 GB（1-124，默认 6；超出实际显存风险自负）")
     pr.add_argument("--no-progress", dest="progress", action="store_false", default=True,
                     help="关闭 CLI 实时进度条（非 TTY 时自动关闭）")
 
@@ -257,6 +298,42 @@ def build_parser() -> argparse.ArgumentParser:
     pm.add_argument("--port", dest="mcp_port", type=int, default=18765, help="HTTP 端口（默认 18765）")
     pm.add_argument("--print-config", action="store_true",
                     help="打印当前机器动态生成的接入命令、JSON 配置与 AI 调用指引")
+
+    pv = sub.add_parser("arena", help="算法擂台：在公开基准板上对比社区引擎与默认引擎（MITNC-1.0）")
+    arena_sub = pv.add_subparsers(dest="arena_cmd", required=True)
+    par = arena_sub.add_parser("run", help="跑一次打擂并输出确定性 JSON + Markdown 成绩单")
+    par.add_argument("--engine", required=True, help="待测引擎 engine_id（如 reference-stub）")
+    par.add_argument("--baseline", default="gpurouter-default", help="基线引擎 engine_id（默认 gpurouter-default）")
+    par.add_argument("--boards", default="RP2040_4L_MIT,M2", help="逗号分隔的公开板 id（默认 RP2040_4L_MIT,M2）")
+    par.add_argument("--max-iters", type=int, default=6, help="双方统一的寻路轮次上限（默认 6）")
+    par.add_argument("--pitch", type=float, default=10.0, help="双方统一的布线网格 pitch（mil，默认 10，纯 CPU 可复现）")
+    par.add_argument("--prefer-gpu", action="store_true", help="允许引擎使用 GPU（默认纯 CPU，保证可复现）")
+    par.add_argument("--out-dir", default=None, help="成绩单输出目录（默认 benchmarks/arena/results/<run_id>）")
+
+    pab = arena_sub.add_parser("bench", help="三级秒级打分：smoke 内置合成微套件 / fast 单公开板 / full 全部公开板")
+    pab.add_argument("--engine", required=True, help="待测引擎 engine_id（如 reference-stub）")
+    pab.add_argument("--tier", "--suite", dest="tier", default="smoke", choices=("smoke", "fast", "full"),
+                     help="打分级（默认 smoke）：smoke=合成五场景秒级套件 / fast=单公开板 / full=全部公开板")
+    pab.add_argument("--baseline", default="gpurouter-default", help="基线引擎 engine_id（默认 gpurouter-default）")
+    pab.add_argument("--max-iters", type=int, default=None,
+                     help="寻路轮次上限（默认 smoke=2，fast/full=6，与 arena run 一致）")
+    pab.add_argument("--pitch", type=float, default=10.0, help="布线网格 pitch（mil，默认 10，纯 CPU 可复现）")
+    pab.add_argument("--prefer-gpu", action="store_true", help="允许引擎使用 GPU（默认纯 CPU）")
+    pab.add_argument("--json", action="store_true", help="输出确定性 JSON 计分卡到 stdout")
+    pab.add_argument("--out", default=None, help="可选：JSON 计分卡落盘路径（UTF-8）")
+
+    pai = arena_sub.add_parser("init", help="一键脚手架：生成可直接跑 arena bench 的外部算法插件模板")
+    pai.add_argument("dir", help="目标目录（写入 engine.py + README.md）")
+    pai.add_argument("--name", default=None, help="算法 engine_id（默认取目录名，需匹配 [A-Za-z0-9][A-Za-z0-9_.-]*)")
+    pai.add_argument("--force", action="store_true", help="覆盖已存在的 engine.py / README.md")
+    pai.add_argument("--json", action="store_true", help="输出机读 JSON 结果到 stdout")
+
+    pam = arena_sub.add_parser(
+        "mcp", help="启动独立 Arena MCP Server（AI 算法 SDK 工具；MITNC-1.0 · 禁止 Claude / Anthropic）")
+    pam.add_argument("--transport", dest="arena_mcp_transport", choices=("stdio", "http"), default="stdio",
+                     help="stdio（默认）或仅 127.0.0.1 的 HTTP")
+    pam.add_argument("--host", dest="arena_mcp_host", default="127.0.0.1", help="HTTP 绑定地址（仅回环）")
+    pam.add_argument("--port", dest="arena_mcp_port", type=int, default=18766, help="HTTP 端口（默认 18766）")
     return p
 
 
@@ -271,9 +348,109 @@ def cmd_mcp(args: argparse.Namespace) -> int:
     ] + (["--print-config"] if args.print_config else []))
 
 
+def cmd_arena_mcp(args: argparse.Namespace) -> int:
+    """Launch the independent Arena MCP server (AI algorithm SDK tools)."""
+    from . import arena_mcp
+
+    return arena_mcp.main([
+        "--transport", args.arena_mcp_transport,
+        "--host", args.arena_mcp_host,
+        "--port", str(args.arena_mcp_port),
+    ])
+
+
+def cmd_arena_init(args: argparse.Namespace) -> int:
+    """`gpurouter arena init` — one-command external algorithm scaffold."""
+    from .arena_sdk.scaffold import scaffold_algorithm
+
+    try:
+        result = scaffold_algorithm(args.dir, name=args.name, force=bool(args.force))
+    except ValueError as exc:
+        if args.json:
+            print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
+        else:
+            print(f"arena init 失败：{exc}")
+        return 2
+    if args.json:
+        print(json.dumps(result, ensure_ascii=False, sort_keys=True, indent=1))
+    else:
+        print(f"已生成算法脚手架：{result['engine_id']}")
+        for path in result["files"]:
+            print(f"  - {path}")
+        for step in result["next_steps"]:
+            print(f"下一步：{step}")
+    return 0
+
+
+def cmd_arena_bench(args: argparse.Namespace) -> int:
+    """`gpurouter arena bench` — three-tier deterministic engine scorecard."""
+    import sys as _sys
+    from pathlib import Path as _Path
+
+    repo_root = _Path(__file__).resolve().parents[1]
+    if str(repo_root) not in _sys.path:
+        _sys.path.insert(0, str(repo_root))
+    try:
+        from benchmarks.arena.bench import render_human, run_bench, scorecard_json
+    except ImportError as exc:
+        print(f"arena bench 不可用（需在源码仓内运行）：{exc}")
+        return 1
+    scorecard, exit_code = run_bench(
+        engine_id=args.engine,
+        tier=args.tier,
+        baseline_id=args.baseline,
+        max_iters=args.max_iters,
+        prefer_gpu=args.prefer_gpu,
+        pitch_mil=args.pitch,
+        out_path=_Path(args.out) if args.out else None,
+    )
+    if args.json:
+        print(scorecard_json(scorecard))
+    else:
+        print(render_human(scorecard))
+    return exit_code
+
+
+def cmd_arena_run(args: argparse.Namespace) -> int:
+    """`gpurouter arena run` — public-board engine comparison scorecards."""
+    import sys as _sys
+    from pathlib import Path as _Path
+
+    repo_root = _Path(__file__).resolve().parents[1]
+    if str(repo_root) not in _sys.path:
+        _sys.path.insert(0, str(repo_root))
+    try:
+        from benchmarks.arena.runner import run_arena
+    except ImportError as exc:
+        print(f"arena runner 不可用（需在源码仓内运行）：{exc}")
+        return 1
+    report_dir = run_arena(
+        engine_id=args.engine,
+        baseline_id=args.baseline,
+        boards=[b.strip() for b in args.boards.split(",") if b.strip()],
+        max_iters=args.max_iters,
+        prefer_gpu=args.prefer_gpu,
+        pitch_mil=args.pitch,
+        out_dir=_Path(args.out_dir) if args.out_dir else None,
+    )
+    payload = json.loads((report_dir / "report.json").read_text(encoding="utf-8"))
+    return 0 if payload.get("gates", {}).get("all_pass") else 2
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.cmd == "arena":
+        if args.arena_cmd == "run":
+            return cmd_arena_run(args)
+        if args.arena_cmd == "bench":
+            return cmd_arena_bench(args)
+        if args.arena_cmd == "init":
+            return cmd_arena_init(args)
+        if args.arena_cmd == "mcp":
+            return cmd_arena_mcp(args)
+        parser.error(f"未知的 arena 子命令：{args.arena_cmd}")
+        return 1
     dispatch = {
         "hw": cmd_hw,
         "info": cmd_info,

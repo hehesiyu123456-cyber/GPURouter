@@ -13,7 +13,20 @@ from .ir import (
     build_standard_stackup,
 )
 from .license_guard import DevUnrestrictedPolicy, LicenseError, LicensePolicy, TierCapabilities, TieredCommercialStubPolicy
-from .plugin_bus import ConstraintOptimizerPlugin, PluginBus, ProgressListener, TupleResult
+from .plugin_bus import (
+    DEFAULT_ENGINE_ID,
+    DefaultGPURouterEngine,
+    EngineRecord,
+    EngineRegistry,
+    RoutingEnginePlugin,
+    ConstraintOptimizerPlugin,
+    PluginBus,
+    ProgressListener,
+    TupleResult,
+    get_engine_registry,
+    license_preflight,
+    validate_engine_plugin,
+)
 
 __all__ = [
     "BoardIR",
@@ -39,4 +52,12 @@ __all__ = [
     "ProgressListener",
     "ConstraintOptimizerPlugin",
     "TupleResult",
+    "DEFAULT_ENGINE_ID",
+    "DefaultGPURouterEngine",
+    "EngineRecord",
+    "EngineRegistry",
+    "RoutingEnginePlugin",
+    "get_engine_registry",
+    "license_preflight",
+    "validate_engine_plugin",
 ]

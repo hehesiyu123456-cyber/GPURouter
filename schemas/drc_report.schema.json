@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "gpurouter://schemas/drc_report.schema.json",
+  "title": "GPURouter structured ExactDRC report (gpurouter.arena_sdk.drc_report/1)",
+  "description": "Machine-readable contract for exact_drc_report() / map_drc_report(): flat, language-neutral ExactDRC JSON. All lengths and positions are in mil. Fields absent from the referee dataclass are null; deficit_mil is null for connectivity violations (no geometry measurement).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema", "units", "passed", "total", "elapsed_ms", "counts",
+    "sub_counts", "violations", "hotspots", "same_net_semantics"
+  ],
+  "properties": {
+    "schema": {"const": "gpurouter.arena_sdk.drc_report/1"},
+    "units": {"const": "mil"},
+    "passed": {"type": "boolean"},
+    "total": {"type": "integer", "minimum": 0},
+    "elapsed_ms": {"type": "number"},
+    "counts": {
+      "type": "object",
+      "description": "category -> count",
+      "additionalProperties": {"type": "integer", "minimum": 0}
+    },
+    "sub_counts": {
+      "type": "object",
+      "description": "violation type (referee sub_type) -> count",
+      "additionalProperties": {"type": "integer", "minimum": 0}
+    },
+    "violations": {"type": "array", "items": {"$ref": "#/$defs/violation"}},
+    "hotspots": {"type": "array", "items": {"$ref": "#/$defs/hotspot"}},
+    "same_net_semantics": {"$ref": "#/$defs/semantics"}
+  },
+  "$defs": {
+    "violation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "category", "layer", "pos", "net_a", "net_b",
+                   "actual_mil", "required_mil", "deficit_mil", "element_ids", "detail"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "description": "referee sub_type, e.g. Track to Track | Pad to Track | Hole to Hole | Slot Region to Copper | Copper to Board Edge | Unconnected Pin | Dangling Copper"
+        },
+        "category": {"type": "string"},
+        "layer": {"type": "string"},
+        "pos": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {"type": "number"}
+        },
+        "net_a": {"type": "string"},
+        "net_b": {"type": "string"},
+        "actual_mil": {"type": "number"},
+        "required_mil": {"type": "number"},
+        "deficit_mil": {"type": ["number", "null"]},
+        "element_ids": {"type": "null"},
+        "detail": {"type": "string"}
+      }
+    },
+    "hotspot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["net", "violation_count", "max_deficit_mil", "types"],
+      "properties": {
+        "net": {"type": "string"},
+        "violation_count": {"type": "integer", "minimum": 0},
+        "max_deficit_mil": {"type": ["number", "null"]},
+        "types": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "semantics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["same_net_copper_pairs", "same_net_hole_to_hole",
+                   "same_net_hole_to_copper", "same_net_keepout_to_copper",
+                   "board_edge_scope", "width_rules", "oracle_note"],
+      "properties": {
+        "same_net_copper_pairs": {"type": "string"},
+        "same_net_hole_to_hole": {"type": "string"},
+        "same_net_hole_to_copper": {"type": "string"},
+        "same_net_keepout_to_copper": {"type": "string"},
+        "board_edge_scope": {"type": "string"},
+        "width_rules": {"type": "string"},
+        "oracle_note": {"type": "string"}
+      }
+    }
+  }
+}

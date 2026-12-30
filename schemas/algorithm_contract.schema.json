@@ -1,0 +1,176 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "gpurouter://schemas/algorithm_contract.schema.json",
+  "title": "GPURouter external algorithm contract (gpurouter.arena_sdk.algorithm_contract/1)",
+  "description": "Machine-readable contract for an external routing algorithm: the plugin descriptor (module-level PLUGIN object), the RouteResult it returns, and the read-only BoardOracle queries it may call. All lengths are in mil. Pure CPU, offline, no closed engine internals.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "engine_id", "display_name", "author", "version",
+               "requires_gpu", "is_closed_binary", "license", "entry_file",
+               "export", "route_signature", "inputs", "output_fields", "offline"],
+  "properties": {
+    "schema": {"const": "gpurouter.arena_sdk.algorithm_contract/1"},
+    "engine_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+      "description": "Globally unique engine id; resolved through the plugin registry."
+    },
+    "display_name": {"type": "string", "minLength": 1},
+    "author": {"type": "string"},
+    "version": {"type": "string"},
+    "requires_gpu": {"type": "boolean"},
+    "is_closed_binary": {"const": false},
+    "license": {"type": "string", "default": "MITNC-1.0"},
+    "entry_file": {"type": "string"},
+    "export": {"type": "string", "enum": ["PLUGIN", "get_engine", "create_engine", "Engine"]},
+    "route_signature": {"const": "route(board, constraints, config, bus)"},
+    "inputs": {
+      "type": "array",
+      "items": {"type": "string", "enum": ["BoardSnapshot", "BoardOracle"]},
+      "minItems": 1
+    },
+    "output_fields": {
+      "type": "array",
+      "items": {"type": "string", "enum": ["tracks", "vias", "unrouted_pairs", "telemetry"]},
+      "minItems": 1
+    },
+    "offline": {"const": true}
+  },
+  "$defs": {
+    "route_result": {
+      "description": "Standard RouteResult returned by route(board, constraints, config, bus).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["board_name", "tracks", "vias", "unrouted_pairs"],
+      "properties": {
+        "board_name": {"type": "string"},
+        "tracks": {"type": "array", "items": {"$ref": "#/$defs/route_track"}},
+        "vias": {"type": "array", "items": {"$ref": "#/$defs/route_via"}},
+        "unrouted_pairs": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "prefixItems": [{"type": "string"}, {"type": "integer"}, {"type": "integer"}],
+            "items": false
+          }
+        },
+        "telemetry": {
+          "type": "object",
+          "properties": {
+            "routing": {
+              "type": "object",
+              "required": ["engine_id", "routed_tasks", "total_tasks", "completion_pct"],
+              "properties": {
+                "engine_id": {"type": "string"},
+                "routed_tasks": {"type": "integer", "minimum": 0},
+                "total_tasks": {"type": "integer", "minimum": 0},
+                "completion_pct": {"type": "number"},
+                "wall_sec": {"type": "number"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "route_track": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["net", "layer", "pts", "width", "locked", "source_tag"],
+      "properties": {
+        "net": {"type": "string"},
+        "layer": {"type": "integer", "minimum": 0},
+        "pts": {
+          "type": "array",
+          "minItems": 2,
+          "items": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number"}}
+        },
+        "width": {"type": "number", "exclusiveMinimum": 0},
+        "locked": {"type": "boolean"},
+        "source_tag": {"type": "string", "enum": ["fixed", "fanout", "routed", "neckdown"]}
+      }
+    },
+    "route_via": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["net", "x", "y", "diameter", "drill", "start_layer", "end_layer", "padstack", "locked", "source_tag"],
+      "properties": {
+        "net": {"type": "string"},
+        "x": {"type": "number"},
+        "y": {"type": "number"},
+        "diameter": {"type": "number", "exclusiveMinimum": 0},
+        "drill": {"type": "number", "minimum": 0},
+        "start_layer": {"type": "integer", "minimum": 0},
+        "end_layer": {"type": "integer", "minimum": -1},
+        "padstack": {"type": "string"},
+        "locked": {"type": "boolean"},
+        "source_tag": {"type": "string", "enum": ["fixed", "fanout", "routed", "neckdown"]}
+      }
+    },
+    "oracle_queries": {
+      "description": "Read-only BoardOracle methods available to the algorithm. Every return is flat JSON-serializable data in mil; invalid arguments raise ValueError.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "get_net_rules": {
+          "type": "object",
+          "required": ["net"],
+          "properties": {"net": {"type": "string"}}
+        },
+        "query_obstacles": {
+          "type": "object",
+          "required": ["bbox", "layer"],
+          "properties": {
+            "bbox": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"type": "number"}},
+            "layer": {"type": "integer", "minimum": 0},
+            "exclude_net": {"type": ["string", "null"]}
+          }
+        },
+        "check_segment_clearance": {
+          "type": "object",
+          "required": ["net", "layer", "p0", "p1", "width"],
+          "properties": {
+            "net": {"type": "string"},
+            "layer": {"type": "integer", "minimum": 0},
+            "p0": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number"}},
+            "p1": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number"}},
+            "width": {"type": "number", "minimum": 0}
+          }
+        },
+        "check_via_clearance": {
+          "type": "object",
+          "required": ["net", "x", "y", "drill", "pad"],
+          "properties": {
+            "net": {"type": "string"},
+            "x": {"type": "number"},
+            "y": {"type": "number"},
+            "drill": {"type": "number", "minimum": 0},
+            "pad": {"type": "number", "exclusiveMinimum": 0}
+          }
+        }
+      }
+    },
+    "clearance_verdict": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ok", "min_clearance_mil", "required_mil", "margin_mil",
+                   "blocker_type", "blocker_net", "blocker_pos", "units"],
+      "properties": {
+        "ok": {"type": "boolean"},
+        "min_clearance_mil": {"type": ["number", "null"]},
+        "required_mil": {"type": ["number", "null"]},
+        "margin_mil": {"type": ["number", "null"]},
+        "blocker_type": {"type": ["string", "null"]},
+        "blocker_net": {"type": ["string", "null"]},
+        "blocker_pos": {
+          "type": ["array", "null"],
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {"type": "number"}
+        },
+        "units": {"const": "mil"}
+      }
+    }
+  }
+}

@@ -13,6 +13,23 @@ from typing import Any, Optional, Sequence
 
 CPP_STAMPS_ENABLED = os.environ.get("GPUROUTER_CPP_STAMPS", "0") == "1"
 
+
+def _stamps_enabled() -> bool:
+    """True when the legacy native stamp path is enabled.
+
+    The module attribute ``CPP_STAMPS_ENABLED`` is honoured too: tests patch
+    it directly (``monkeypatch.setattr(_native, "CPP_STAMPS_ENABLED", True)``),
+    and a call-time-only env read would silently ignore that.
+
+    NOTE: GPUROUTER_V23_NATIVE_HALO deliberately does NOT enable this path.
+    Measured on M4 (3.1M-element arrays): the native hash dedup costs 415 ms
+    per call vs 53 ms for the NumPy path — 8x SLOWER — so the v2.3 switch only
+    turns on the capsule rasteriser (see ``_polyline_enabled``), never the
+    legacy dedup.
+    """
+    return bool(CPP_STAMPS_ENABLED) or (
+        os.environ.get("GPUROUTER_CPP_STAMPS", "0") == "1")
+
 _DLL: Optional[ctypes.CDLL] = None
 _TRIED_LOAD = False
 LoadError: Optional[str] = None
@@ -27,7 +44,9 @@ def _dll_path() -> str:
 
 def load() -> Optional[ctypes.CDLL]:
     global _DLL, _TRIED_LOAD, LoadError
-    if not CPP_STAMPS_ENABLED:
+    # The DLL serves both the legacy stamp path and the v2.3 capsule
+    # rasteriser, so either gate may load it.
+    if not (_stamps_enabled() or _polyline_enabled()):
         return None
     if _TRIED_LOAD:
         return _DLL
@@ -38,10 +57,6 @@ def load() -> Optional[ctypes.CDLL]:
         return None
     try:
         dll = ctypes.CDLL(path)
-        dll.gr_dedup_sum_i32f32.argtypes = [
-            c_void_p, c_void_p, c_int32, c_void_p, c_void_p, c_void_p,
-        ]
-        dll.gr_dedup_sum_i32f32.restype = c_int32
         dll.gr_rects_disjoint.argtypes = [c_void_p, c_void_p]
         dll.gr_rects_disjoint.restype = c_int32
         dll.gr_disk_indices.argtypes = [
@@ -87,45 +102,13 @@ def rect_disjoint(a: Sequence[float], b: Sequence[float]) -> Optional[bool]:
 def dedup_sum_i32f32(
     lin: Any, weights: Any, nx: int
 ) -> Optional[tuple[Any, Any]]:
-    """Native equivalent of `np.unique(lin, return_inverse=True); bincount`.
+    """Disabled compatibility stub (v2.3 §4.1): always requests NumPy fallback.
 
-    Returns (ys, xs, counts) on success where ys/xs are int32 numpy arrays and
-    counts is int16, or None to request the Python fallback.  `lin` and
-    `weights` are host numpy arrays of matching length.
+    The legacy gcc gr_dedup_sum_i32f32 was measured 8x SLOWER than NumPy on
+    real M4 arrays (415 ms vs 53 ms at 3.1M elements) and is no longer called
+    by the engine.  Kept only so legacy tests importing the symbol still pass.
     """
-    dll = load()
-    if dll is None:
-        return None
-    try:
-        import numpy as np
-
-        lin = np.ascontiguousarray(lin, dtype=np.int32)
-        n = int(lin.shape[0])
-        w = np.ascontiguousarray(weights, dtype=np.float64) if weights is not None else None
-        out_lin = np.empty((n,), dtype=np.int32) if n else np.zeros((1,), dtype=np.int32)
-        out_cnt = np.empty((n,), dtype=np.int16) if n else np.zeros((1,), dtype=np.int16)
-        unique = c_int32(0)
-        rc = dll.gr_dedup_sum_i32f32(
-            lin.ctypes.data_as(c_void_p),
-            w.ctypes.data_as(c_void_p) if w is not None else None,
-            c_int32(n),
-            out_lin.ctypes.data_as(c_void_p),
-            out_cnt.ctypes.data_as(c_void_p),
-            ctypes.byref(unique),
-        )
-        if rc != 0 or unique.value < 0 or unique.value > n:
-            return None
-        u = int(unique.value)
-        if u == 0:
-            return (np.zeros((0,), dtype=np.int32), np.zeros((0,), dtype=np.int32), np.zeros((0,), dtype=np.int16))
-        lin_u = out_lin[:u]
-        return (
-            (lin_u // nx).astype(np.int32),
-            (lin_u % nx).astype(np.int32),
-            out_cnt[:u].copy(),
-        )
-    except Exception:
-        return None
+    return None
 
 
 def disk_indices_native(
@@ -137,6 +120,8 @@ def disk_indices_native(
     Mirrors `rasterize_disk_indices` exactly: bounds from floor/ceil, inclusive
     per-cell centre inequality.  Returns (ys, xs) int32 arrays or None.
     """
+    if not _stamps_enabled():
+        return None
     dll = load()
     if dll is None:
         return None
@@ -171,6 +156,22 @@ def disk_indices_native(
 CPP_POLYLINE = os.environ.get("GPUROUTER_CPP_POLYLINE", "0") == "1"
 
 
+def _polyline_enabled() -> bool:
+    """Native capsule rasterisation gate: legacy switch OR the v2.3 switch."""
+    return (os.environ.get("GPUROUTER_CPP_POLYLINE", "0") == "1"
+            or os.environ.get("GPUROUTER_V23_NATIVE_HALO", "0") == "1")
+
+#: v2.3 opt-in: one switch turns on the native halo/stamp fast paths
+#: (native capsule rasterisation via `_fast_stamps.dll` + the Shapely buffer
+#: memo).  Default OFF so a default run is byte-for-byte the old path.
+ENV_V23_NATIVE_HALO = "GPUROUTER_V23_NATIVE_HALO"
+
+
+def v23_native_halo_enabled() -> bool:
+    """True only when the explicit v2.3 native-halo switch is set to "1"."""
+    return os.environ.get(ENV_V23_NATIVE_HALO, "0") == "1"
+
+
 def polyline_indices_native(
     pts: Any, radius: float,
     ox: float, oy: float, pitch: float, nx: int, ny: int,
@@ -181,7 +182,7 @@ def polyline_indices_native(
     nonzero order).  Returns None whenever the gate/DLL/symbol is unavailable
     so the original NumPy path is used unchanged.
     """
-    if not CPP_POLYLINE:
+    if not _polyline_enabled():
         return None
     dll = load()
     if dll is None or not hasattr(dll, "gr_polyline_indices"):
@@ -215,53 +216,24 @@ def polyline_indices_native(
         return None
 
 
-def install_geometry_cache() -> bool:
-    """P2-B (opt-in): memoise Shapely ``BaseGeometry.buffer`` calls.
-
-    cProfile on capped M4: 343,325 Python-level ``buffer`` calls cost 8.1s
-    cumulative; 208k of them are repeated ``g.buffer(touch_tol_mil)`` in the
-    DRC layer loop.  Shapely geometries are immutable, so caching by object
-    identity + all arguments is bit-exact.  A strong reference to the geometry
-    is held in the cache entry to make ``id()`` keys safe from GC reuse.
-
-    Returns True when installed.  OFF default: never called / no patch.
-    """
-    if _GEOM_CACHE_INSTALLED[0]:
-        return True
-    try:
-        from collections import OrderedDict
-        from shapely.geometry.base import BaseGeometry
-
-        original = BaseGeometry.buffer
-        cache: "OrderedDict[tuple, Any]" = OrderedDict()
-        limit = 32768
-
-        def cached_buffer(self, distance, quad_segs=16, cap_style="round",
-                          join_style="round", mitre_limit=5.0, single_sided=False, **kwargs):
-            key = (id(self), float(distance), int(quad_segs), str(cap_style),
-                   str(join_style), float(mitre_limit), bool(single_sided),
-                   tuple(sorted(kwargs.items())))
-            hit = cache.get(key)
-            if hit is not None:
-                cache.move_to_end(key)
-                return hit[1]
-            result = original(self, distance, quad_segs=quad_segs,
-                              cap_style=cap_style, join_style=join_style,
-                              mitre_limit=mitre_limit, single_sided=single_sided, **kwargs)
-            cache[key] = (self, result)
-            if len(cache) > limit:
-                cache.popitem(last=False)
-            return result
-
-        cached_buffer._phase2_original = original  # type: ignore[attr-defined]
-        BaseGeometry.buffer = cached_buffer
-        _GEOM_CACHE_INSTALLED[0] = True
-        return True
-    except Exception:
-        return False
-
-
+# v2.3 §4.1 dead-path retirement: the Shapely BaseGeometry.buffer memo
+# (install_geometry_cache / maybe_install_geometry_cache) was measured as
+# non-deterministic (id()-keyed stale buffers) and never enabled by NATIVE_HALO.
+# Explicitly disabled compatibility stub retained for legacy callers.
 _GEOM_CACHE_INSTALLED = [False]
-_CPP_GEOM_CACHE = os.environ.get("GPUROUTER_CPP_GEOM_CACHE", "0") == "1"
-if _CPP_GEOM_CACHE:
-    install_geometry_cache()
+_CPP_GEOM_CACHE = False
+
+
+def install_geometry_cache() -> bool:
+    """Disabled compatibility stub; the geometry cache was retired in v2.3."""
+    return False
+
+
+def maybe_install_geometry_cache() -> bool:
+    """Kept for callers that ask explicitly; NOT wired to NATIVE_HALO.
+
+    The Shapely buffer memo was measured as non-deterministic (it keys on
+    ``id(geom)`` and can return a stale buffer after a geometry is replaced),
+    so the v2.3 native-halo switch no longer installs it.
+    """
+    return False

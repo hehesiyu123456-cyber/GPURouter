@@ -1,0 +1,431 @@
+{
+  "M4": {
+    "full_png": "M4_full_dark_compare.png",
+    "local_png": "M4_local_dense_dark_compare.png",
+    "human_likeness": {
+      "reference": {
+        "tracks": 7840,
+        "vias": 1769,
+        "acute_corners": null,
+        "true_corners": null,
+        "bus_parallel": null,
+        "geometry_keys": [
+          "acute_corner_count",
+          "acute_corner_rule",
+          "angle_compliance_rate",
+          "bundle_groups",
+          "bundle_mean_angle_diff_deg",
+          "bundle_parallelism_score",
+          "bundle_spacing_cv",
+          "bundle_v2",
+          "collinear_point_count",
+          "corner_count",
+          "corner_density_per_mm",
+          "corner_rule",
+          "detour_ratio_median",
+          "detour_ratio_p90",
+          "detour_ratio_v2",
+          "detover_ratio_gt_threshold_share",
+          "layer_direction_author_agreement_rate",
+          "layer_direction_author_agreement_rate_hv",
+          "layer_direction_author_layers_compared",
+          "layer_direction_author_layers_compared_hv",
+          "layer_direction_author_layers_matched_hv",
+          "layer_direction_consistency_mean",
+          "layer_direction_consistency_mean_hv",
+          "layer_direction_consistency_mean_v2",
+          "layer_direction_weighting",
+          "per_layer_main_direction",
+          "per_layer_main_direction_hv",
+          "per_layer_main_direction_v2",
+          "ruler",
+          "total_track_length_mm",
+          "vertex_count_all"
+        ]
+      },
+      "humanlike": {
+        "tracks": 9409,
+        "vias": 1805,
+        "acute_corners": null,
+        "true_corners": null,
+        "bus_parallel": null,
+        "geometry_keys": [
+          "acute_corner_count",
+          "acute_corner_rule",
+          "angle_compliance_rate",
+          "bundle_groups",
+          "bundle_mean_angle_diff_deg",
+          "bundle_parallelism_score",
+          "bundle_spacing_cv",
+          "bundle_v2",
+          "collinear_point_count",
+          "corner_count",
+          "corner_density_per_mm",
+          "corner_rule",
+          "detour_ratio_median",
+          "detour_ratio_p90",
+          "detour_ratio_v2",
+          "detover_ratio_gt_threshold_share",
+          "layer_direction_author_agreement_rate",
+          "layer_direction_author_agreement_rate_hv",
+          "layer_direction_author_layers_compared",
+          "layer_direction_author_layers_compared_hv",
+          "layer_direction_author_layers_matched_hv",
+          "layer_direction_consistency_mean",
+          "layer_direction_consistency_mean_hv",
+          "layer_direction_consistency_mean_v2",
+          "layer_direction_weighting",
+          "per_layer_main_direction",
+          "per_layer_main_direction_hv",
+          "per_layer_main_direction_v2",
+          "ruler",
+          "total_track_length_mm",
+          "vertex_count_all"
+        ]
+      }
+    },
+    "bench": {
+      "reference": {
+        "preset": "reference",
+        "wall_sec": 886.23,
+        "completion_pct": 85.31,
+        "routed_tasks": 494,
+        "total_tasks": 753,
+        "exact_drc": {
+          "clearance": 0,
+          "dangling": 0,
+          "ses_warnings": 0
+        },
+        "bus_iron": null
+      },
+      "humanlike": {
+        "preset": "humanlike",
+        "wall_sec": 1108.38,
+        "completion_pct": 85.71,
+        "routed_tasks": 501,
+        "total_tasks": 753,
+        "exact_drc": {
+          "clearance": 0,
+          "dangling": 0,
+          "ses_warnings": 0
+        },
+        "bus_iron": {
+          "enabled": true,
+          "applied": true,
+          "reverted": false,
+          "reason": "no legal alignment candidate",
+          "groups_scanned": 62,
+          "clusters_found": 1,
+          "chains_straightened": 39,
+          "vertices_removed": 220,
+          "segments_shifted": 2,
+          "redundant_removed": 203,
+          "nets_changed": 33,
+          "drc_calls": 4,
+          "drc_before": {
+            "clearance": 0,
+            "dangling": 6,
+            "unconnected": 967,
+            "connection": 973
+          },
+          "drc_after": {
+            "clearance": 0,
+            "dangling": 6,
+            "unconnected": 967,
+            "connection": 973
+          },
+          "elapsed_sec": 79.541
+        }
+      },
+      "reference_ses": "M4_reference.ses",
+      "humanlike_ses": "M4_humanlike.ses",
+      "dump": "E:\\AI\\GPU启发式布线软件\\01-核心引擎源码_gpurouter\\benchmarks\\data\\m4_taishan_rk3566_board.json"
+    }
+  },
+  "M1": {
+    "full_png": "M1_full_dark_compare.png",
+    "local_png": "M1_local_dense_dark_compare.png",
+    "human_likeness": {
+      "reference": {
+        "tracks": 594,
+        "vias": 213,
+        "acute_corners": null,
+        "true_corners": null,
+        "bus_parallel": null,
+        "geometry_keys": [
+          "acute_corner_count",
+          "acute_corner_rule",
+          "angle_compliance_rate",
+          "bundle_groups",
+          "bundle_mean_angle_diff_deg",
+          "bundle_parallelism_score",
+          "bundle_spacing_cv",
+          "bundle_v2",
+          "collinear_point_count",
+          "corner_count",
+          "corner_density_per_mm",
+          "corner_rule",
+          "detour_ratio_median",
+          "detour_ratio_p90",
+          "detour_ratio_v2",
+          "detover_ratio_gt_threshold_share",
+          "layer_direction_author_agreement_rate",
+          "layer_direction_author_agreement_rate_hv",
+          "layer_direction_author_layers_compared",
+          "layer_direction_author_layers_compared_hv",
+          "layer_direction_author_layers_matched_hv",
+          "layer_direction_consistency_mean",
+          "layer_direction_consistency_mean_hv",
+          "layer_direction_consistency_mean_v2",
+          "layer_direction_weighting",
+          "per_layer_main_direction",
+          "per_layer_main_direction_hv",
+          "per_layer_main_direction_v2",
+          "ruler",
+          "total_track_length_mm",
+          "vertex_count_all"
+        ]
+      },
+      "humanlike": {
+        "tracks": 553,
+        "vias": 245,
+        "acute_corners": null,
+        "true_corners": null,
+        "bus_parallel": null,
+        "geometry_keys": [
+          "acute_corner_count",
+          "acute_corner_rule",
+          "angle_compliance_rate",
+          "bundle_groups",
+          "bundle_mean_angle_diff_deg",
+          "bundle_parallelism_score",
+          "bundle_spacing_cv",
+          "bundle_v2",
+          "collinear_point_count",
+          "corner_count",
+          "corner_density_per_mm",
+          "corner_rule",
+          "detour_ratio_median",
+          "detour_ratio_p90",
+          "detour_ratio_v2",
+          "detover_ratio_gt_threshold_share",
+          "layer_direction_author_agreement_rate",
+          "layer_direction_author_agreement_rate_hv",
+          "layer_direction_author_layers_compared",
+          "layer_direction_author_layers_compared_hv",
+          "layer_direction_author_layers_matched_hv",
+          "layer_direction_consistency_mean",
+          "layer_direction_consistency_mean_hv",
+          "layer_direction_consistency_mean_v2",
+          "layer_direction_weighting",
+          "per_layer_main_direction",
+          "per_layer_main_direction_hv",
+          "per_layer_main_direction_v2",
+          "ruler",
+          "total_track_length_mm",
+          "vertex_count_all"
+        ]
+      }
+    },
+    "bench": {
+      "reference": {
+        "preset": "reference",
+        "wall_sec": 58.74,
+        "completion_pct": 80.15,
+        "routed_tasks": 108,
+        "total_tasks": 160,
+        "exact_drc": {
+          "clearance": 0,
+          "dangling": 0,
+          "ses_warnings": 0
+        },
+        "bus_iron": null
+      },
+      "humanlike": {
+        "preset": "humanlike",
+        "wall_sec": 76.76,
+        "completion_pct": 80.92,
+        "routed_tasks": 110,
+        "total_tasks": 160,
+        "exact_drc": {
+          "clearance": 0,
+          "dangling": 0,
+          "ses_warnings": 0
+        },
+        "bus_iron": {
+          "enabled": true,
+          "applied": true,
+          "reverted": false,
+          "reason": "no legal alignment candidate",
+          "groups_scanned": 45,
+          "clusters_found": 1,
+          "chains_straightened": 19,
+          "vertices_removed": 1,
+          "segments_shifted": 0,
+          "redundant_removed": 20,
+          "nets_changed": 16,
+          "drc_calls": 4,
+          "drc_before": {
+            "clearance": 0,
+            "dangling": 17,
+            "unconnected": 159,
+            "connection": 176
+          },
+          "drc_after": {
+            "clearance": 0,
+            "dangling": 5,
+            "unconnected": 159,
+            "connection": 164
+          },
+          "elapsed_sec": 3.35
+        }
+      },
+      "reference_ses": "M1_reference.ses",
+      "humanlike_ses": "M1_humanlike.ses",
+      "dump": "E:\\AI\\GPU启发式布线软件\\01-核心引擎源码_gpurouter\\benchmarks\\data\\m1_taishan_palm_board.json"
+    }
+  },
+  "M10": {
+    "full_png": "M10_full_dark_compare.png",
+    "local_png": "M10_local_dense_dark_compare.png",
+    "human_likeness": {
+      "reference": {
+        "tracks": 7802,
+        "vias": 580,
+        "acute_corners": null,
+        "true_corners": null,
+        "bus_parallel": null,
+        "geometry_keys": [
+          "acute_corner_count",
+          "acute_corner_rule",
+          "angle_compliance_rate",
+          "bundle_groups",
+          "bundle_mean_angle_diff_deg",
+          "bundle_parallelism_score",
+          "bundle_spacing_cv",
+          "bundle_v2",
+          "collinear_point_count",
+          "corner_count",
+          "corner_density_per_mm",
+          "corner_rule",
+          "detour_ratio_median",
+          "detour_ratio_p90",
+          "detour_ratio_v2",
+          "detover_ratio_gt_threshold_share",
+          "layer_direction_author_agreement_rate",
+          "layer_direction_author_agreement_rate_hv",
+          "layer_direction_author_layers_compared",
+          "layer_direction_author_layers_compared_hv",
+          "layer_direction_author_layers_matched_hv",
+          "layer_direction_consistency_mean",
+          "layer_direction_consistency_mean_hv",
+          "layer_direction_consistency_mean_v2",
+          "layer_direction_weighting",
+          "per_layer_main_direction",
+          "per_layer_main_direction_hv",
+          "per_layer_main_direction_v2",
+          "ruler",
+          "total_track_length_mm",
+          "vertex_count_all"
+        ]
+      },
+      "humanlike": {
+        "tracks": 1652,
+        "vias": 580,
+        "acute_corners": null,
+        "true_corners": null,
+        "bus_parallel": null,
+        "geometry_keys": [
+          "acute_corner_count",
+          "acute_corner_rule",
+          "angle_compliance_rate",
+          "bundle_groups",
+          "bundle_mean_angle_diff_deg",
+          "bundle_parallelism_score",
+          "bundle_spacing_cv",
+          "bundle_v2",
+          "collinear_point_count",
+          "corner_count",
+          "corner_density_per_mm",
+          "corner_rule",
+          "detour_ratio_median",
+          "detour_ratio_p90",
+          "detour_ratio_v2",
+          "detover_ratio_gt_threshold_share",
+          "layer_direction_author_agreement_rate",
+          "layer_direction_author_agreement_rate_hv",
+          "layer_direction_author_layers_compared",
+          "layer_direction_author_layers_compared_hv",
+          "layer_direction_author_layers_matched_hv",
+          "layer_direction_consistency_mean",
+          "layer_direction_consistency_mean_hv",
+          "layer_direction_consistency_mean_v2",
+          "layer_direction_weighting",
+          "per_layer_main_direction",
+          "per_layer_main_direction_hv",
+          "per_layer_main_direction_v2",
+          "ruler",
+          "total_track_length_mm",
+          "vertex_count_all"
+        ]
+      }
+    },
+    "bench": {
+      "reference": {
+        "preset": "reference",
+        "wall_sec": 143.82,
+        "completion_pct": 99.64,
+        "routed_tasks": 549,
+        "total_tasks": 551,
+        "exact_drc": {
+          "clearance": 0,
+          "dangling": 0,
+          "ses_warnings": 0
+        },
+        "bus_iron": null
+      },
+      "humanlike": {
+        "preset": "humanlike",
+        "wall_sec": 164.89,
+        "completion_pct": 100.0,
+        "routed_tasks": 551,
+        "total_tasks": 551,
+        "exact_drc": {
+          "clearance": 0,
+          "dangling": 0,
+          "ses_warnings": 0
+        },
+        "bus_iron": {
+          "enabled": true,
+          "applied": true,
+          "reverted": false,
+          "reason": "no legal alignment candidate",
+          "groups_scanned": 63,
+          "clusters_found": 0,
+          "chains_straightened": 29,
+          "vertices_removed": 1,
+          "segments_shifted": 0,
+          "redundant_removed": 123,
+          "nets_changed": 11,
+          "drc_calls": 4,
+          "drc_before": {
+            "clearance": 0,
+            "dangling": 0,
+            "unconnected": 0,
+            "connection": 0
+          },
+          "drc_after": {
+            "clearance": 0,
+            "dangling": 0,
+            "unconnected": 0,
+            "connection": 0
+          },
+          "elapsed_sec": 11.173
+        }
+      },
+      "reference_ses": "M10_reference.ses",
+      "humanlike_ses": "M10_humanlike.ses",
+      "dump": "E:\\AI\\桌面媒体\\功放\\.easyeda\\artifacts\\20261103-142814-pcb_dsn-91037d76.dsn"
+    }
+  }
+}

@@ -8,11 +8,12 @@ import hashlib
 import importlib
 import os
 import sys
-from pathlib import Path
 
 import pytest
 
-PKG = "E:/gpurouter/01-核心引擎源码_gpurouter"
+# v2.3 P0 test-debt cleanup: resolve against this checkout, never a private E: mirror.
+from pathlib import Path as _Path
+PKG = str(_Path(__file__).resolve().parents[1])
 SCRATCH = PKG
 for p in (PKG,):
     if p not in sys.path:
@@ -93,7 +94,7 @@ def test_locked_files_byte_identical():
             "c87ea9317fd0af1489d5156f76096ce5d46502fe2492a33e4454fb2745290e16",
     }
     for rel, sha in expected.items():
-        assert hashlib.sha256((Path(PKG) / rel).read_bytes()).hexdigest() == sha
+        assert hashlib.sha256((_Path(PKG) / rel).read_bytes()).hexdigest() == sha
 
 
 def test_m4_archive_pass_no_drc_regression(tmp_path):

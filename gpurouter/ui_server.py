@@ -32,6 +32,7 @@ from __future__ import annotations
 import argparse
 import collections
 import json
+import math
 import mimetypes
 import os
 import re
@@ -59,23 +60,111 @@ from .core.beta_code_verifier import (
     save_activated_code,
     verify_beta_code,
 )
-from .config import HUMANLIKE_KEYS, PRESET_NAMES, PRESET_REFERENCE, apply_preset, normalize_preset
+from . import __version__
+from .config import (
+    HUMANLIKE_KEYS, PRESET_NAMES, PRESET_REFERENCE,
+    apply_preset, inject_v23_default_env, normalize_preset,
+)
+from .gpu.vram_arena import (
+    AUTO_VRAM_GUARD_DEFAULT_GB,
+    AUTO_VRAM_GUARD_MAX_GB,
+    AUTO_VRAM_GUARD_MIN_GB,
+    clamp_vram_limit_gb,
+)
 from .core.constraints import ConstraintsSet
 from .core.license_guard import DevUnrestrictedPolicy, LicenseError
+from .core.plugin_bus import DEFAULT_ENGINE_ID, get_engine_registry, load_open_engine_contracts
 from .drc.exact_drc import check_board_drc
-from .engine._drc_local import (
-    PROJECTED_MARKER,
-    TELEMETRY_KEY,
-    is_artificial_zero_drc,
-    is_projected,
-    unavailable_drc,
-)
-from .engine.pipeline import EngineConfig, RoutingEngine, create_default_bus
-from .engine.pathfinder import RoutingCancelled
+# v2.2 Plan A: the closed default engine (`gpurouter.engine`) is an optional
+# attachment.  In a pure open-source checkout the local service must still
+# start; the engine contracts fall back to the bundled `engines/reference_stub`
+# example engine (same trio `gpurouter/__init__.py` uses).  With the official
+# engine installed, this import is unchanged and nothing below takes effect.
+try:
+    from .engine._drc_local import (
+        PROJECTED_MARKER,
+        TELEMETRY_KEY,
+        is_artificial_zero_drc,
+        is_projected,
+        unavailable_drc,
+    )
+    from .engine.pipeline import EngineConfig, RoutingEngine, create_default_bus
+    from .engine.pathfinder import RoutingCancelled
+except ImportError:  # pure open-source checkout: no gpurouter/engine
+    _open_contracts = load_open_engine_contracts()
+    if _open_contracts is not None:
+        EngineConfig, RoutingEngine, create_default_bus = _open_contracts
+    else:
+        EngineConfig = RoutingEngine = create_default_bus = None
+
+    PROJECTED_MARKER = "_drc_local_projection"
+    TELEMETRY_KEY = "drc_local_mode"
+
+    def is_projected(report):  # noqa: D401 - closed referee absent: never true
+        return False
+
+    def is_artificial_zero_drc(report):
+        return False
+
+    def unavailable_drc(reason):
+        """Same 'unavailable' payload shape as `engine._drc_local` (no red line)."""
+        return {
+            "available": False,
+            "status": "unavailable",
+            "passed": None,
+            "counts": {},
+            "sub_counts": {},
+            "reason": reason or "projected DRC unavailable for publication",
+        }
+
+    class RoutingCancelled(RuntimeError):
+        """Cancellation marker fallback (closed pathfinder absent; nothing
+        raises it in the open-source runtime, the job handler keeps working)."""
 from .gpu.context import ComputeContext
 from .io.lceda_bridge import quiet_windows_error_mode
 from .io.ses_io import export_ses, load_ses
 from .telemetry import ProgressTracker, TelemetrySampler, get_sampler
+
+#: v2.2 Wave 3: named via-cost presets for ``/api/route`` -> ``via_cost_scale``.
+#: ``balanced`` is the 1.0 identity, i.e. today's behaviour bit-for-bit.
+VIA_COST_PRESETS: Dict[str, float] = {"low": 0.6, "balanced": 1.0, "minimal": 2.2}
+
+#: v2.2 rule manager: structured keys accepted inside ``rule_overrides``.
+#: Absent/empty -> byte-identical v2.1 behaviour; present -> mapped onto the
+#: public ConstraintsSet / EngineConfig contracts (never into engine code).
+STRUCTURED_RULE_OVERRIDE_KEYS = (
+    "disabled_layers", "layer_directions", "net_widths_mil", "net_skip", "diff_pairs_override",
+)
+
+#: v2.2 core switch set (the nightly-verified combo): the UI checkbox
+#: "v2.2 布线改进（推荐）" sends these as ``preset_env`` overrides on
+#: ``POST /api/route``.  This list is the single source of truth: both the
+#: sidebar and the EDA panel read it from ``GET /api/health`` ->
+#: ``capabilities.v22_core_keys`` instead of keeping their own copies.
+#: Names must match the ``GPUROUTER_V22_*`` entries in
+#: ``scripts/env_preflight.py`` ``GUARD_ENV_KEYS``.
+V22_CORE_KEYS: Tuple[str, ...] = (
+    "GPUROUTER_V22_OCTILINEAR_SMOOTH",
+    "GPUROUTER_V22_FAST_LAYER_PEN",
+    "GPUROUTER_V22_LAYER_ASSIGN",
+    "GPUROUTER_V22_SPAN_VIA_COST",
+    "GPUROUTER_V22_PWR_VIA_DISCIPLINE",
+    "GPUROUTER_V22_VIA_COLLAPSE",
+    "GPUROUTER_V22_FAST_POSTROUTE",
+    "GPUROUTER_V22_ADAPTIVE_ROI",
+)
+
+#: v2.2 multi-source-net toggle: the UI checkbox "多源子树（过孔更少）" sends
+#: these as ``preset_env`` overrides on ``POST /api/route``.  Optional and
+#: independent of the core set (default off): the 13-board regression arm
+#: showed no route-rate regression on 11 boards with equal or fewer vias,
+#: at the cost of 20-30% longer wall-clock on small/large boards, so it is
+#: deliberately NOT part of the recommended core set.  Same single-source
+#: rule as ``V22_CORE_KEYS``: both UIs read it from ``GET /api/health`` ->
+#: ``capabilities.v22_msn_keys``.
+V22_MSN_KEYS: Tuple[str, ...] = (
+    "GPUROUTER_V22_MULTISOURCE_NET",
+)
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -247,6 +336,8 @@ class JobState:
     beta_code: str
     llm_config: Optional[Dict[str, Any]] = None
     rule_overrides: Optional[Dict[str, float]] = None
+    #: v2.2 rule manager structured overrides (empty -> behaviour unchanged).
+    structured_rule_overrides: Optional[Dict[str, Any]] = None
     corner_style: str = "45"
     #: S5-6 DFM-Safe floor lock + dual-speed mode.
     dfm_safe: bool = True
@@ -259,6 +350,11 @@ class JobState:
     temp_rise_c: float = 10.0
     per_net_widths_mil: Optional[Dict[str, float]] = None
     diff_length_match: Optional[bool] = None
+    #: v2.2 Wave 3 routing controls (defaults = v2.1 behaviour).
+    via_cost_scale: float = 1.0
+    auto_widen_power: Optional[bool] = None
+    auto_widen_signal: Optional[bool] = None
+    ignore_pour_connectivity: bool = False
     adaptive_width_stats: Optional[Dict[str, Any]] = None
     diff_match_stats: Optional[Dict[str, Any]] = None
     manual_locked_tracks: int = 0
@@ -295,6 +391,8 @@ class JobState:
     console_log: bool = False
     #: v1.0 routing mode preset (`reference` default / `humanlike` P1).
     preset: str = PRESET_REFERENCE
+    #: v2.2 Plan A routing engine id (default engine keeps behaviour unchanged).
+    engine_id: str = DEFAULT_ENGINE_ID
     #: Effective `GPUROUTER_*` switch snapshot captured when the job is created.
     preset_env: Dict[str, str] = field(default_factory=dict)
     #: S6 console stream: monotonically increasing event counter (`log_events`).
@@ -965,6 +1063,18 @@ class PluginBridgeHub:
             return True
 
 
+#: v2.2 sidebar quick actions: command name -> plugin-bridge dispatch timeout.
+#: Each entry re-triggers the same extension function the EDA header menu
+#: registers; `quick_route` polls a full routing run, hence the long budget.
+_QUICK_ACTION_TIMEOUTS: Dict[str, float] = {
+    "quick_sidebar": 30.0,
+    "quick_panel": 30.0,
+    "quick_dfm_safe": 60.0,
+    "quick_route": 1800.0,
+    "quick_mcp_access": 30.0,
+}
+
+
 def _locate_eext_file() -> Optional[Path]:
     """Find the bundled `.eext` extension archive in installed or repo layout."""
     env_p = os.environ.get("GPUROUTER_EEXT_PATH", "").strip()
@@ -1248,6 +1358,33 @@ class WorkbenchServer(ThreadingHTTPServer):
 # ---------------------------------------------------------------------------
 
 
+def _validate_structured_overrides(structured: Dict[str, Any]) -> str:
+    """Shape-check the rule-manager keys of ``rule_overrides``; "" = valid."""
+    checks = (
+        ("disabled_layers", lambda v: isinstance(v, list) and all(
+            isinstance(x, (int, str)) and not isinstance(x, bool) for x in v),
+         "disabled_layers 必须是层号或层名数组"),
+        ("layer_directions", lambda v: isinstance(v, dict) and all(
+            isinstance(k, (int, str)) and str(v[k]).upper() in ("H", "V", "ANY")
+            for k in v), "layer_directions 必须是 {层: 'H'|'V'|'ANY'} 对象"),
+        ("net_widths_mil", lambda v: isinstance(v, dict) and all(
+            isinstance(k, str) and isinstance(v[k], (int, float)) and not isinstance(v[k], bool)
+            and float(v[k]) > 0.0 for k in v),
+         "net_widths_mil 必须是 {网络: 正数 mil 宽度} 对象"),
+        ("net_skip", lambda v: isinstance(v, list) and all(isinstance(x, str) for x in v),
+         "net_skip 必须是网络名数组"),
+        ("diff_pairs_override", lambda v: isinstance(v, list) and all(
+            isinstance(x, (list, tuple)) and len(x) == 2
+            and all(isinstance(y, str) for y in x) for x in v),
+         "diff_pairs_override 必须是 [[正网, 负网], ...] 数组"),
+    )
+    for key, ok, message in checks:
+        val = structured.get(key)
+        if val is not None and not ok(val):
+            return message
+    return ""
+
+
 def _writeback_ledger_path(jobs_dir: Path) -> Path:
     """Persistent idempotency ledger: one JSON object keyed by job id."""
     return jobs_dir / "writeback_ledger.json"
@@ -1474,6 +1611,7 @@ def _run_routing_job(server: WorkbenchServer, job: JobState) -> None:
     worker_ident = threading.get_ident()
     narrator: Optional[_JobNarrator] = None
     saved_env = dict(os.environ)
+    rule_mgr_summary: Optional[Dict[str, Any]] = None
 
     def _flush_narrator() -> None:
         if narrator is not None:
@@ -1528,12 +1666,31 @@ def _run_routing_job(server: WorkbenchServer, job: JobState) -> None:
             temp_rise_c=job.temp_rise_c,
             per_net_widths_mil=job.per_net_widths_mil,
             diff_length_match=job.diff_length_match,
+            via_cost_scale=job.via_cost_scale,
+            auto_widen_power=job.auto_widen_power,
+            auto_widen_signal=job.auto_widen_signal,
+            ignore_pour_connectivity=job.ignore_pour_connectivity,
             final_legalize=job.final_legalize,
         )
         bus = create_default_bus()
         bus.add_listener(_JobProgressListener(job))
-        engine = RoutingEngine(config=cfg, license_policy=policy, plugin_bus=bus,
-                               progress=job.progress)
+        # v2.2 Plan A: non-default engines dispatch through the plugin layer;
+        # the default engine keeps the exact v2.1 construction (zero change).
+        plugin_engine = None
+        if job.engine_id and job.engine_id != DEFAULT_ENGINE_ID:
+            plugin_engine = get_engine_registry().get(job.engine_id)
+            if plugin_engine is None:
+                raise ValueError(f"未知布线引擎：{job.engine_id}")
+            append_log_event(job, "info", f"布线引擎：{job.engine_id}")
+        else:
+            if RoutingEngine is None:
+                raise ImportError(
+                    "[gpurouter] 闭源默认引擎未安装且 engines/reference_stub 回退不可用，"
+                    "无法在本检出上路由默认引擎；请安装 GPURouter-v*.Setup.exe，或下载 "
+                    "gpurouter-default-engine-cp312-win_amd64.zip 解压到 gpurouter/ 目录。"
+                )
+            engine = RoutingEngine(config=cfg, license_policy=policy, plugin_bus=bus,
+                                   progress=job.progress)
 
         from .io import load_easyeda_json as _load_easyeda_json
         from .io.dsn_io import load_dsn as _load_dsn
@@ -1546,6 +1703,18 @@ def _run_routing_job(server: WorkbenchServer, job: JobState) -> None:
         append_log_event(job, "info", _board_log_line(board))
 
         constraints = ConstraintsSet.from_board_defaults(board)
+        # v2.2 rule manager: map structured overrides onto the public
+        # ConstraintsSet / EngineConfig contracts (closed engine untouched).
+        if job.structured_rule_overrides:
+            rule_mgr_summary = constraints.apply_rule_manager_overrides(
+                board, job.structured_rule_overrides)
+            net_widths = rule_mgr_summary.get("net_widths_mil") or {}
+            if net_widths:
+                merged = dict(cfg.per_net_widths_mil or {})
+                merged.update({str(k): float(v) for k, v in net_widths.items()})
+                cfg.per_net_widths_mil = merged
+            append_log_event(job, "info",
+                             "规则管理覆盖已应用：" + json.dumps(rule_mgr_summary, ensure_ascii=False))
         if job.constraints_path:
             low = job.constraints_path.lower()
             if not (low.endswith(".json") or low.endswith(".csv")):
@@ -1557,7 +1726,19 @@ def _run_routing_job(server: WorkbenchServer, job: JobState) -> None:
         elif job.llm_config:
             constraints = _build_llm_constraints(job.llm_config, board, constraints, job.job_dir)
 
-        result = engine.route_board(board, constraints)
+        if plugin_engine is not None:
+            # Framework license_guard precheck (2026-12-27 adjudication): the
+            # production policy from make_license_policy() -- the exact /api/route
+            # caliber -- plus the job progress callback are bound explicitly
+            # before ANY engine (community plugin or default adapter) is called.
+            from .core.plugin_bus import license_preflight
+            license_preflight(policy, board)
+            bind_runtime = getattr(plugin_engine, "bind_runtime", None)
+            if callable(bind_runtime):
+                bind_runtime(license_policy=policy, progress=job.progress)
+            result = plugin_engine.route(board, constraints, cfg, bus)
+        else:
+            result = engine.route_board(board, constraints)
         with job.lock:
             job.result = result
 
@@ -1619,6 +1800,8 @@ def _run_routing_job(server: WorkbenchServer, job: JobState) -> None:
             },
             "preset": job.preset,
             "preset_env": dict(job.preset_env),
+            "engine_id": job.engine_id,
+            "rule_manager": rule_mgr_summary,
             "adaptive_width_enabled": bool(job.adaptive_width),
             "diff_length_match_enabled": job.diff_length_match,
             "adaptive_width_stats": adaptive_stats,
@@ -1968,9 +2151,16 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
             from .gpu_gate import check_nvidia_gate
 
             gate = check_nvidia_gate()
+            _vendor_rust_dir = Path(__file__).resolve().parents[1] / "vendor" / "v24_rust"
             self._send_json(
                 {
                     "ok": True,
+                    "version": __version__,
+                    "vram_limit_min_gb": AUTO_VRAM_GUARD_MIN_GB,
+                    "vram_limit_max_gb": AUTO_VRAM_GUARD_MAX_GB,
+                    "vram_limit_default_gb": AUTO_VRAM_GUARD_DEFAULT_GB,
+                    "rust_drc_ready": (_vendor_rust_dir / "gpurouter_drc_rs.dll").is_file(),
+                    "rust_pf_ready": (_vendor_rust_dir / "gpurouter_pf_rs.dll").is_file(),
                     "gpu_gate": gate,
                     "beta_gate": self.app.beta_gate,
                     "hash_db": str(self.app.hash_db),
@@ -1981,6 +2171,26 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
                     "active_job_id": self.app._active_job_id,
                     "presets": list(PRESET_NAMES),
                     "default_preset": self.app.default_preset,
+                    # v2.2-r4: one connection truth for the sidebar/extension.
+                    # `lceda_connected` mirrors the .eext heartbeat; the
+                    # desktop sidebar shell is online when it registered a
+                    # window controller with this server.
+                    "lceda_connected": bool(self.app.plugin_bridge.is_connected()),
+                    "desktop_sidebar": bool(getattr(self.app, "window_controller", None) is not None),
+                    # v2.2 Wave 3: client-side feature detection.
+                    "capabilities": {
+                        "via_presets": True,
+                        "auto_widen_split": True,
+                        "ignore_pour_connectivity": True,
+                        # v2.2 core set: single source of truth for the
+                        # sidebar/panel "v2.2 布线改进（推荐）" checkbox.
+                        "v22_core": True,
+                        "v22_core_keys": list(V22_CORE_KEYS),
+                        # v2.2 multi-source nets: single source of truth for
+                        # the sidebar/panel "多源子树（过孔更少）" checkbox.
+                        "v22_msn": True,
+                        "v22_msn_keys": list(V22_MSN_KEYS),
+                    },
                     "time_utc": _now_utc_iso(),
                 }
             )
@@ -2026,6 +2236,12 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
             return
         if route == "/api/lceda/push":
             self._handle_lceda_push()
+            return
+        if route == "/api/engines":
+            self._handle_engines()
+            return
+        if route == "/api/board/rules_preview":
+            self._handle_rules_preview(parsed.query)
             return
         if route.startswith("/api/download/"):
             self._handle_download(route[len("/api/download/") :])
@@ -2637,11 +2853,16 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
         """`GET /api/lceda/status` — native plugin bridge first, legacy CLI fallback."""
         snap = self.app.plugin_bridge.status_snapshot()
         if snap.get("connected"):
+            # `connected` is the one connection truth for the sidebar: the
+            # extension heartbeat is live, so the dot is green and the four
+            # action buttons unlock even when the board name is still empty.
             self._send_json({
                 "ok": True,
+                "connected": True,
                 "mode": "plugin_bridge",
                 "health": {"ok": True, "mode": "plugin_bridge", "windows": snap["boards"]},
                 "boards": snap["boards"],
+                "meta": snap.get("meta", {}),
             })
             return
         try:
@@ -2790,21 +3011,49 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": False, "message": f"打开目录失败：{exc}"}, HTTPStatus.INTERNAL_SERVER_ERROR)
 
     def _handle_window_action(self, action: str) -> None:
-        """`POST /api/window/{expand|collapse|toggle}` — control docked desktop sidebar."""
+        """`POST /api/window/{expand|collapse|toggle}` — control docked desktop sidebar.
+
+        While the desktop sidebar shell is running it always answers
+        ``{"ok": true, "desktop_sidebar": true, ...}`` and brings the existing
+        window to the front; the `.eext` extension relies on that verdict to
+        know the companion sidebar is already open (no in-EDA panel fallback).
+        """
         ctrl = getattr(self.app, "window_controller", None)
         if ctrl is None:
-            self._send_json({"ok": False, "message": "桌面侧边栏壳未运行"}, HTTPStatus.SERVICE_UNAVAILABLE)
+            self._send_json(
+                {"ok": False, "desktop_sidebar": False,
+                 "message": "桌面侧边栏壳未运行"},
+                HTTPStatus.SERVICE_UNAVAILABLE,
+            )
             return
         try:
             if action == "expand":
-                res = ctrl.expand()
+                fn = getattr(ctrl, "expand", None)
             elif action == "collapse":
-                res = ctrl.collapse()
+                fn = getattr(ctrl, "collapse", None)
             else:
-                res = ctrl.toggle_collapse()
-            self._send_json(res if isinstance(res, dict) else {"ok": True})
+                fn = getattr(ctrl, "toggle_collapse", None) or getattr(ctrl, "expand", None)
+            if not callable(fn):
+                res = {"ok": True, "desktop_sidebar": True, "message": "已展开侧边栏"}
+            else:
+                res = fn()
+            out = dict(res) if isinstance(res, dict) else {"ok": True}
+            out.setdefault("ok", True)
+            out.setdefault("desktop_sidebar", True)
+            if action == "expand" and out.get("ok"):
+                # Bring the existing companion window forward instead of
+                # letting the extension open a second in-EDA panel.
+                focus = getattr(ctrl, "focus", None)
+                if callable(focus):
+                    try:
+                        focus()
+                    except Exception:  # noqa: BLE001 - focus is best-effort
+                        pass
+            self._send_json(out)
         except Exception as exc:  # noqa: BLE001
-            self._send_json({"ok": False, "message": f"窗口控制失败：{exc}"}, HTTPStatus.INTERNAL_SERVER_ERROR)
+            self._send_json({"ok": False, "desktop_sidebar": True,
+                             "message": f"窗口控制失败：{exc}"},
+                            HTTPStatus.INTERNAL_SERVER_ERROR)
 
     def _handle_lceda_push(self) -> None:
         """`POST /api/lceda/push {project, ses_path}` — write back + native DRC."""
@@ -2901,7 +3150,12 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
         })
 
     def _handle_lceda_ripup(self) -> None:
-        """`POST /api/lceda/ripup {project, keep_locked}` — clear routed copper."""
+        """`POST /api/lceda/ripup {project, keep_locked, keep_vias}` — clear routed copper.
+
+        ``keep_vias`` (default false) keeps every via on the board and only
+        deletes routed tracks.  Omitted/false takes the exact pre-existing
+        code path: same dispatch payload, same CLI fallback call, same reply.
+        """
         data = self._read_json()
         if data is None:
             return
@@ -2910,20 +3164,67 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": False, "message": "缺少 project 参数"},
                             HTTPStatus.BAD_REQUEST)
             return
+        keep_locked = bool(data.get("keep_locked", True))
+        keep_vias = bool(data.get("keep_vias", False))
         if self.app.plugin_bridge.is_connected():
-            rep = self.app.plugin_bridge.dispatch(
-                "ripup", {"project": project, "keep_locked": bool(data.get("keep_locked", True))}, timeout_sec=20.0
-            )
+            params: Dict[str, Any] = {"project": project, "keep_locked": keep_locked}
+            if keep_vias:
+                # Only added when requested so the payload sent to an older
+                # deployed extension stays byte-identical to before.
+                params["keep_vias"] = True
+            rep = self.app.plugin_bridge.dispatch("ripup", params, timeout_sec=20.0)
             self._send_json(rep, HTTPStatus.OK if rep.get("ok") else HTTPStatus.BAD_GATEWAY)
+            return
+        if keep_vias:
+            # 5.4 review finding 1: the CLI rip-up clears vias too, so running
+            # it here would betray the one thing keep_vias promises.  Refuse
+            # instead; the extension path is the only one that can keep vias.
+            self._send_json(
+                {"ok": False, "error": "keep_vias_unsupported", "code": "PLUGIN_NOT_CONNECTED",
+                 "message": "嘉立创 EDA 扩展未连接，「清线保留过孔」需要扩展支持（CLI 兜底会把过孔一起清掉），已取消，画布未改动。"},
+                HTTPStatus.SERVICE_UNAVAILABLE,
+            )
             return
         try:
             from .io import lceda_bridge
-            report = lceda_bridge.rip_up(project, keep_locked=bool(data.get("keep_locked", True)))
+            report = lceda_bridge.rip_up(project, keep_locked=keep_locked, keep_vias=keep_vias)
         except Exception as exc:  # noqa: BLE001
             self._send_json({"ok": False, "message": f"清线失败：{exc}"},
                             HTTPStatus.INTERNAL_SERVER_ERROR)
             return
         self._send_json(report, HTTPStatus.OK if report.get("ok") else HTTPStatus.BAD_GATEWAY)
+
+    def _handle_lceda_quick(self) -> None:
+        """`POST /api/lceda/quick {action}` — run an EDA-menu action via the plugin bridge.
+
+        The desktop sidebar's「快捷操作」card re-triggers the five header-menu
+        entries through the same extension functions, so the menu behaviour is
+        unchanged.  Returns `plugin_not_connected` (503) when the `.eext`
+        extension has not heartbeated recently, otherwise the extension's own
+        result / error verbatim.
+        """
+        data = self._read_json()
+        if data is None:
+            return
+        action = str(data.get("action") or "").strip()
+        timeout_sec = _QUICK_ACTION_TIMEOUTS.get(action)
+        if timeout_sec is None:
+            self._send_json(
+                {"ok": False, "error": "unknown_action", "code": "UNKNOWN_ACTION",
+                 "message": "未知快捷操作，支持：" + "、".join(sorted(_QUICK_ACTION_TIMEOUTS))},
+                HTTPStatus.BAD_REQUEST,
+            )
+            return
+        if not self.app.plugin_bridge.is_connected():
+            self._send_json(
+                {"ok": False, "error": "plugin_not_connected", "code": "PLUGIN_NOT_CONNECTED",
+                 "action": action,
+                 "message": "嘉立创 EDA 扩展未连接，请先在嘉立创 EDA 中打开 PCB 并确认扩展已启用。"},
+                HTTPStatus.SERVICE_UNAVAILABLE,
+            )
+            return
+        rep = self.app.plugin_bridge.dispatch(action, {}, timeout_sec=timeout_sec)
+        self._send_json(rep, HTTPStatus.OK if rep.get("ok") else HTTPStatus.BAD_GATEWAY)
 
     def _handle_lceda_push_last(self) -> None:
         """`POST /api/lceda/push-last {project}` — write back the newest job's SES.
@@ -3336,6 +3637,76 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
             extra_headers={"Content-Disposition": f'attachment; filename="{filename}"'},
         )
 
+    # -- v2.2 Plan A: routing engine registry ------------------------------
+
+    def _handle_engines(self) -> None:
+        """`GET /api/engines` — enumerate the three-channel engine registry."""
+        try:
+            registry = get_engine_registry()
+            self._send_json(
+                {
+                    "ok": True,
+                    "default_engine_id": DEFAULT_ENGINE_ID,
+                    "engines": registry.describe(),
+                    "diagnostics": list(registry.diagnostics),
+                }
+            )
+        except Exception as exc:  # noqa: BLE001 - discovery must never 500 the sidebar
+            self._send_json(
+                {"ok": False, "message": f"引擎枚举失败：{type(exc).__name__}: {exc}"},
+                HTTPStatus.INTERNAL_SERVER_ERROR,
+            )
+
+    # -- v2.2 rule manager: read-only board rules preview -------------------
+
+    def _handle_rules_preview(self, query: str) -> None:
+        """`GET /api/board/rules_preview` — layers / nets / diff pairs summary.
+
+        Resolves the board from the optional ``board_path`` query parameter,
+        falling back to the preloaded board; without any board it returns a
+        clear empty state instead of an error.
+        """
+        params = urllib.parse.parse_qs(query or "")
+        raw_path = str((params.get("board_path") or [""])[0]).strip()
+        candidate: Optional[Path] = None
+        if raw_path:
+            candidate = Path(raw_path).expanduser()
+            if not candidate.is_file():
+                self._send_json({"ok": False, "has_board": False,
+                                 "message": f"板卡文件不存在：{raw_path}"}, HTTPStatus.BAD_REQUEST)
+                return
+        else:
+            preloaded = str(getattr(self.app, "preloaded_board_path", "") or "").strip()
+            if preloaded:
+                candidate = Path(preloaded)
+            if candidate is None or not candidate.is_file():
+                self._send_json({
+                    "ok": True,
+                    "has_board": False,
+                    "message": "尚未加载板图：先在嘉立创 EDA 打开 PCB 并拉取，或提供 board_path。",
+                })
+                return
+        try:
+            from .core.constraints import ConstraintsSet, build_rules_preview
+
+            low = str(candidate).lower()
+            if low.endswith(".dsn"):
+                from .io.dsn_io import load_dsn
+
+                board = load_dsn(str(candidate))
+            else:
+                from .io import load_easyeda_json
+
+                board = load_easyeda_json(str(candidate))
+            cs = ConstraintsSet.from_board_defaults(board)
+            preview = build_rules_preview(board, cs)
+            self._send_json({"ok": True, "has_board": True, "board_path": str(candidate),
+                             "preview": preview})
+        except Exception as exc:  # noqa: BLE001 - preview must never 500
+            self._send_json({"ok": False, "has_board": False,
+                             "message": f"规则预览失败：{type(exc).__name__}: {exc}"},
+                            HTTPStatus.BAD_REQUEST)
+
     # -- POST --------------------------------------------------------------
 
     def do_POST(self) -> None:  # noqa: N802 - required by BaseHTTPRequestHandler
@@ -3375,15 +3746,6 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
             self._handle_star_action()
             return
         if route == "/api/route":
-            from .gpu_gate import check_nvidia_gate
-
-            gate = check_nvidia_gate()
-            if gate.get("blocked"):
-                self._send_json(
-                    {"ok": False, "blocked": True, "error": gate.get("message"), "gpu_gate": gate},
-                    HTTPStatus.FORBIDDEN,
-                )
-                return
             self._handle_route()
             return
         # The LCEDA pull/push handlers historically lived under do_GET; accept
@@ -3399,6 +3761,9 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
             return
         if route == "/api/lceda/ripup":
             self._handle_lceda_ripup()
+            return
+        if route == "/api/lceda/quick":
+            self._handle_lceda_quick()
             return
         if route == "/api/lceda/push-last":
             self._handle_lceda_push_last()
@@ -3527,9 +3892,32 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
         )
 
     def _handle_route(self) -> None:
-        """`POST /api/route` — beta gate first, then background routing."""
+        """`POST /api/route` — input validation, GPU/beta gates, then background routing."""
         data = self._read_json()
         if data is None:
+            return
+
+        # ---- 0. v2.2 Plan A: unknown engine id is a hard 400, decided before
+        # any gate so the answer never depends on GPU presence ----
+        raw_engine_id = str(data.get("engine_id") or "").strip()
+        engine_id = raw_engine_id or DEFAULT_ENGINE_ID
+        if engine_id != DEFAULT_ENGINE_ID and get_engine_registry().get(engine_id) is None:
+            known = ", ".join(rec.engine.engine_id for rec in get_engine_registry().engines())
+            self._send_json(
+                {"ok": False, "message": f"未知布线引擎：{engine_id}（可用：{known}）"},
+                HTTPStatus.BAD_REQUEST,
+            )
+            return
+
+        # ---- 0b. NVIDIA GPU gate (loopback only; blocked = 403) ----
+        from .gpu_gate import check_nvidia_gate
+
+        gate = check_nvidia_gate()
+        if gate.get("blocked"):
+            self._send_json(
+                {"ok": False, "blocked": True, "error": gate.get("message"), "gpu_gate": gate},
+                HTTPStatus.FORBIDDEN,
+            )
             return
 
         # ---- 1. Beta gate (on only when explicitly enabled; off by default) ----
@@ -3579,6 +3967,52 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": False, "message": "max_iters 必须在 1 ~ 60 之间"}, HTTPStatus.BAD_REQUEST)
             return
 
+        # ---- v2.2 Wave 3: via-cost dial / auto-widen split / pour routing --
+        # Every field is optional; absent fields leave the engine config at
+        # the v2.1 defaults (scale 1.0, no widen split, pour exemption on).
+        raw_via_preset = data.get("via_preset")
+        via_cost_scale = 1.0
+        if raw_via_preset is not None:
+            if not isinstance(raw_via_preset, str) or raw_via_preset not in VIA_COST_PRESETS:
+                self._send_json({"ok": False, "message": "via_preset 仅支持 'low' / 'balanced' / 'minimal'"},
+                                HTTPStatus.BAD_REQUEST)
+                return
+            via_cost_scale = VIA_COST_PRESETS[raw_via_preset]
+        raw_via_scale = data.get("via_cost_scale")
+        if raw_via_scale is not None:
+            try:
+                scale_num = float(raw_via_scale)
+            except (TypeError, ValueError):
+                self._send_json({"ok": False, "message": "via_cost_scale 必须为数字"}, HTTPStatus.BAD_REQUEST)
+                return
+            if not (math.isfinite(scale_num) and 0.2 <= scale_num <= 5.0):
+                self._send_json({"ok": False, "message": "via_cost_scale 必须在 0.2 ~ 5.0 之间"}, HTTPStatus.BAD_REQUEST)
+                return
+            via_cost_scale = scale_num
+        auto_widen_power: Optional[bool] = None
+        auto_widen_signal: Optional[bool] = None
+        for _fname in ("auto_widen_power", "auto_widen_signal"):
+            _fval = data.get(_fname)
+            if _fval is None:
+                continue
+            if not isinstance(_fval, bool):
+                self._send_json({"ok": False, "message": _fname + " 必须为布尔值或不传"},
+                                HTTPStatus.BAD_REQUEST)
+                return
+            if _fname == "auto_widen_power":
+                auto_widen_power = _fval
+            else:
+                auto_widen_signal = _fval
+        raw_ignore_pour = data.get("ignore_pour_connectivity")
+        if raw_ignore_pour is None:
+            ignore_pour_connectivity = False
+        elif isinstance(raw_ignore_pour, bool):
+            ignore_pour_connectivity = raw_ignore_pour
+        else:
+            self._send_json({"ok": False, "message": "ignore_pour_connectivity 必须为布尔值或不传"},
+                            HTTPStatus.BAD_REQUEST)
+            return
+
         prefer_gpu = bool(data.get("prefer_gpu", not self.app.force_cpu))
         if self.app.force_cpu:
             prefer_gpu = False
@@ -3599,9 +4033,23 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
 
         raw_overrides = data.get("rule_overrides") or {}
         rule_overrides: Optional[Dict[str, float]] = None
+        structured_rule_overrides: Optional[Dict[str, Any]] = None
         if isinstance(raw_overrides, dict) and raw_overrides:
+            # v2.2 rule manager: split structured keys off before numeric cleaning.
+            structured: Dict[str, Any] = {}
+            for key in STRUCTURED_RULE_OVERRIDE_KEYS:
+                if key in raw_overrides:
+                    structured[key] = raw_overrides[key]
+            if structured:
+                err = _validate_structured_overrides(structured)
+                if err:
+                    self._send_json({"ok": False, "message": err}, HTTPStatus.BAD_REQUEST)
+                    return
+                structured_rule_overrides = structured
             cleaned: Dict[str, float] = {}
             for key, val in raw_overrides.items():
+                if key in STRUCTURED_RULE_OVERRIDE_KEYS:
+                    continue
                 if not isinstance(key, str) or isinstance(val, bool):
                     continue
                 try:
@@ -3641,6 +4089,26 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
                 for key in HUMANLIKE_KEYS:
                     if key not in env_overrides and key in os.environ:
                         env_overrides[key] = os.environ[key]
+            # v2.3.0-beta: optional user-selectable VRAM limit (1-124 GB, default 6 GB).
+            raw_vram_gb = data.get("vram_limit_gb")
+            explicit_vram_gb: Optional[int] = None
+            if raw_vram_gb is not None and str(raw_vram_gb).strip() != "":
+                if isinstance(raw_vram_gb, bool):
+                    raise ValueError("vram_limit_gb 必须为数字（1-124）")
+                try:
+                    float(raw_vram_gb)
+                except (TypeError, ValueError) as exc:
+                    raise ValueError("vram_limit_gb 必须为数字（1-124）") from exc
+                explicit_vram_gb = clamp_vram_limit_gb(raw_vram_gb)
+            env_overrides = inject_v23_default_env(
+                env_overrides,
+                vram_limit_gb=explicit_vram_gb,
+                inherited_env=os.environ,
+            )
+            vram_limit_gb = clamp_vram_limit_gb(
+                env_overrides.get("GPUROUTER_AUTO_VRAM_GUARD_CAP_GB"),
+                default=AUTO_VRAM_GUARD_DEFAULT_GB,
+            )
             staging: Dict[str, str] = {}
             active_env = apply_preset(preset, env_overrides, env=staging)
         except ValueError as exc:
@@ -3696,6 +4164,7 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
             beta_code=self.app.effective_code(provided_code),
             llm_config=llm_config,
             rule_overrides=rule_overrides,
+            structured_rule_overrides=structured_rule_overrides,
             corner_style=corner_style,
             dfm_safe=dfm_safe,
             speed_mode=speed_mode,
@@ -3705,6 +4174,10 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
             temp_rise_c=temp_rise_c,
             per_net_widths_mil=per_net_widths_mil,
             diff_length_match=diff_length_match,
+            via_cost_scale=via_cost_scale,
+            auto_widen_power=auto_widen_power,
+            auto_widen_signal=auto_widen_signal,
+            ignore_pour_connectivity=ignore_pour_connectivity,
             post_smooth=bool(data.get("post_smooth", True)),
             final_legalize=bool(data.get("final_legalize", True)),
             progress=ProgressTracker(
@@ -3715,6 +4188,7 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
             console_log=console_log,
             preset=preset,
             preset_env=active_env,
+            engine_id=engine_id,
         )
 
         if not self.app.try_acquire_route_slot(job_id):
@@ -3739,11 +4213,13 @@ class WorkbenchRequestHandler(BaseHTTPRequestHandler):
                 "ok": True,
                 "job_id": job_id,
                 "state": job.state,
+                "engine_id": engine_id,
                 "tier": meta.get("tier", "beta_pro"),
                 "max_layers": meta.get("max_layers", 16),
                 "prefer_gpu": prefer_gpu,
                 "preset": preset,
                 "preset_env": active_env,
+                "vram_limit_gb": vram_limit_gb,
                 "adaptive_width": adaptive_width,
                 "copper_oz": copper_oz,
                 "temp_rise_c": temp_rise_c,

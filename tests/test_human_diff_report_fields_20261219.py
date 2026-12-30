@@ -12,11 +12,12 @@ from __future__ import annotations
 
 import importlib
 import sys
-from pathlib import Path
 
 import pytest
 
-PKG = "E:/gpurouter/01-核心引擎源码_gpurouter"
+# v2.3 P0 test-debt cleanup: resolve against this checkout, never a private E: mirror.
+from pathlib import Path as _Path
+PKG = str(_Path(__file__).resolve().parents[1])
 if PKG not in sys.path:
     sys.path.insert(0, PKG)
 

@@ -60,8 +60,12 @@ interface EdaHost {
     clearRouting(scope?: string): Promise<unknown>;
     importAutoRouteSesFile(file: File): Promise<unknown>;
   };
-  pcb_PrimitiveLine?: { getAll(): Promise<unknown[]> };
+  pcb_PrimitiveLine?: {
+    getAll(): Promise<unknown[]>;
+    delete?(targets: unknown): Promise<unknown>;
+  };
   pcb_PrimitiveVia?: { getAll(): Promise<unknown[]> };
+  pcb_PrimitivePad?: { getAll?(): Promise<unknown[]> };
   pcb_PrimitivePour?: { rebuildAllCopperRegions(): Promise<unknown[]> };
   pcb_Drc?: { check(show?: boolean, strict?: boolean, verbose?: boolean): Promise<unknown> };
 }
@@ -102,7 +106,7 @@ type Json = Record<string, any>;
 
 declare const eda: EdaHost | undefined;
 
-const VERSION = "2.1.0-beta";
+const VERSION = "2.4.0";
 const BASE_DEFAULT = "http://127.0.0.1:8765";
 const PANEL_IFRAME = "/iframe/panel.html";
 const PANEL_IFRAME_ID = "gpurouter-panel";
@@ -111,11 +115,22 @@ const PANEL_WIDTH = 640;
 const PANEL_HEIGHT = 820;
 const PANEL_VIEW_MARGIN = 120;
 const POLL_MS = 1500;
-const MAX_POLLS = 1200;
+//: No hard cap on the wait: a large board can legitimately run for hours
+//: (the panel/sidebar polls without a limit too).  A real failure sets
+//: `state === "error"`; while `state` is still `routing` the job is alive
+//: and the old 1200 x 1.5 s = 30 min cap turned a running job into a fake
+//: "布线未成功：routing" error.  `POLL_WARN_POLLS` only nudges the console.
+const POLL_WARN_POLLS = 120;
 const HEARTBEAT_MS = 1200;
 
 let bridgeTimer: ReturnType<typeof setInterval> | null = null;
-let bridgeBusy = false;
+//: Two independent guards: `heartbeatBusy` only protects the heartbeat POST
+//: itself (so it keeps firing while a long routing command runs), and
+//: `commandBusy` serialises command execution.  Sharing one flag made the
+//: heartbeat stop for the whole routing run and the sidebar fell back to
+//: "waiting for EasyEDA".
+let heartbeatBusy = false;
+let commandBusy = false;
 
 function baseUrl(): string {
   return BASE_DEFAULT;
@@ -270,9 +285,39 @@ async function resolveProject(): Promise<ProjectRef> {
     if (doc) {
       if (!found.uuid) found.uuid = String(doc.projectUuid || "");
       if (doc.documentType) found.documentType = String(doc.documentType);
+      // Some EDA builds only carry the board name on the document info.
+      if (!found.name) {
+        const docName = String((doc as Json).name || (doc as Json).title || (doc as Json).documentName || "");
+        if (docName) {
+          found.name = docName;
+          found.source = found.source || "eda.dmt_SelectControl";
+        }
+      }
     }
   } catch {
     /* ignore */
+  }
+  // dmt_Project returns an empty project in the real EasyEDA Pro editor; the
+  // DSN export is the path `route()` already proved returns the real board
+  // name (e.g. "Teensy 4.1..." / "PCB1").  Use it as the verified fallback.
+  if (!found.name && typeof api?.pcb_ManufactureData?.getDsnFile === "function") {
+    try {
+      const file = await api.pcb_ManufactureData.getDsnFile("board");
+      const dsnName = String((file as Json | null)?.name || "");
+      if (dsnName) {
+        found.name = dsnName.replace(/\.dsn$/i, "") || dsnName;
+        found.source = "eda.pcb_ManufactureData.getDsnFile";
+      }
+    } catch {
+      /* not in PCB view or export failed: fall through to the stable label */
+    }
+  }
+  // Never hand the sidebar an empty project: a live extension means the
+  // sidebar must stay unlocked.  The fixed fallback label is intentionally
+  // stable so the sidebar can recognise it (see `applyLceda`).
+  if (!found.name) {
+    found.name = "当前 PCB";
+    found.source = "fallback";
   }
   return found;
 }
@@ -445,14 +490,180 @@ async function applySesNative(sesText: string, opts?: SesApplyOptions): Promise<
   return { ok: true, imported: !!imported, lines, vias, poured, drc_passed: drcPassed };
 }
 
-async function ripupNative(): Promise<Json> {
+/** Endpoints of a track record, tolerating the field-name variants seen in
+ * EasyEDA primitive payloads.  Unparseable records simply yield no points. */
+function lineEndpoints(rec: any): Array<[number, number]> {
+  const pts: Array<[number, number]> = [];
+  const push = (x: any, y: any) => {
+    const nx = Number(x), ny = Number(y);
+    if (Number.isFinite(nx) && Number.isFinite(ny)) pts.push([nx, ny]);
+  };
+  if (!rec || typeof rec !== "object") return pts;
+  push(rec.startX ?? rec.sx ?? rec.x1, rec.startY ?? rec.sy ?? rec.y1);
+  push(rec.endX ?? rec.ex ?? rec.x2, rec.endY ?? rec.ey ?? rec.y2);
+  const s = rec.start ?? rec.p1;
+  if (s && typeof s === "object") push(s.x, s.y);
+  const e = rec.end ?? rec.p2;
+  if (e && typeof e === "object") push(e.x, e.y);
+  return pts;
+}
+
+/** First finite (x, y) of a primitive using the given candidate key names. */
+function primPoint(rec: any, xKeys: string[], yKeys: string[]): [number, number] | null {
+  if (!rec || typeof rec !== "object") return null;
+  let x = NaN, y = NaN;
+  for (const k of xKeys) { const n = Number(rec[k]); if (Number.isFinite(n)) { x = n; break; } }
+  for (const k of yKeys) { const n = Number(rec[k]); if (Number.isFinite(n)) { y = n; break; } }
+  return Number.isFinite(x) && Number.isFinite(y) ? [x, y] : null;
+}
+
+function samePoint(a: [number, number], b: [number, number]): boolean {
+  return Math.abs(a[0] - b[0]) <= 1e-6 && Math.abs(a[1] - b[1]) <= 1e-6;
+}
+
+/**
+ * Clear routed copper.
+ *
+ * - Default (`keep_vias` falsy): `pcb_Document.clearRouting('all')` — tracks
+ *   and vias alike, exactly as before this feature existed.
+ * - `keep_vias=true`: delete routed tracks only via
+ *   `pcb_PrimitiveLine.delete(...)`; every via stays on the board.  Locked
+ *   tracks are kept unless `keep_locked=false` (then a best-effort second
+ *   delete pass runs; locked primitives may still refuse deletion, which is
+ *   reported).  Lines without a recognizable id are skipped and counted, and
+ *   when the payloads carry net info only net-bearing lines are deleted so
+ *   silkscreen / board-outline lines survive.  The pre-clear snapshot is
+ *   saved first, exactly like the default path.
+ *   Returns per-object counts, including how many kept vias are now dangling
+ *   (touching neither a remaining track endpoint nor a pad) so the user can
+ *   decide whether to clean them up.  If the EDA build lacks the per-object
+ *   delete API the command refuses to fall back to clearRouting (that would
+ *   delete the vias it promised to keep) and reports `keep_vias_unsupported`.
+ */
+async function ripupNative(params?: Json): Promise<Json> {
   const api = host();
-  if (!api?.pcb_Document?.clearRouting) {
-    throw new Error("当前嘉立创 EDA 版本不支持 pcb_Document.clearRouting");
+  const keepVias = !!params && params.keep_vias === true;
+  if (!keepVias) {
+    if (!api?.pcb_Document?.clearRouting) {
+      throw new Error("当前嘉立创 EDA 版本不支持 pcb_Document.clearRouting");
+    }
+    await captureAndSaveSnapshot("before_ripup");
+    await api.pcb_Document.clearRouting("all");
+    return { ok: true, cleared: true };
+  }
+  const lineApi = api?.pcb_PrimitiveLine;
+  if (!lineApi || typeof lineApi.getAll !== "function" || typeof lineApi.delete !== "function") {
+    logEvent("ripup_keep_vias_warn", "api_missing", "pcb_PrimitiveLine.delete unavailable");
+    return {
+      ok: false,
+      cleared: false,
+      error: "keep_vias_unsupported",
+      message: "当前嘉立创 EDA 版本不支持按对象删除走线（pcb_PrimitiveLine.delete），无法保留过孔；画布未改动。",
+    };
   }
   await captureAndSaveSnapshot("before_ripup");
-  await api.pcb_Document.clearRouting("all");
-  return { ok: true, cleared: true };
+  const lines = (await lineApi.getAll()) || [];
+  const keepLocked = !params || params.keep_locked !== false;
+  const doomedIds: unknown[] = [];
+  const lockedIds: unknown[] = [];
+  let skippedNoId = 0;
+  let skippedNoNet = 0;
+  const isLocked = (rec: Record<string, any>) => rec && (rec.primitiveLock === true || rec.locked === true);
+  const hasNet = (rec: Record<string, any>) => !!(rec && (rec.net || rec.netId || rec.netName));
+  // pcb_PrimitiveLine also covers silkscreen / board-outline lines.  When the
+  // payloads let us tell routed tracks apart (a net-ish field), delete only
+  // those; if NO line carries such a field we cannot distinguish and fall
+  // back to deleting every unlocked line (the blueprint's literal reading).
+  const anyNet = lines.some((l) => hasNet(l as Record<string, any>));
+  for (const line of lines) {
+    const rec = line as Record<string, any>;
+    const id = rec && (rec.primitiveId ?? rec.id);
+    if (isLocked(rec)) {
+      if (keepLocked) continue;  // locked copper is never touched (CLI guarantee)
+      if (id === undefined || id === null) { skippedNoId++; continue; }
+      lockedIds.push(id);
+      continue;
+    }
+    if (anyNet && !hasNet(rec)) { skippedNoNet++; continue; }
+    if (id === undefined || id === null) { skippedNoId++; continue; }
+    doomedIds.push(id);
+  }
+  try {
+    if (doomedIds.length > 0) {
+      await lineApi.delete!(doomedIds);
+    }
+  } catch (error) {
+    logEvent("ripup_keep_vias_warn", "delete_failed", messageOf(error));
+    return {
+      ok: false,
+      cleared: false,
+      error: "track_delete_failed",
+      message: `删除走线失败（过孔未被触碰，画布可用快照里的 DSN 通过「导入」恢复）：${messageOf(error)}`,
+      locked_kept: lockedIds.length,
+      skipped_no_id: skippedNoId,
+      skipped_no_net: skippedNoNet,
+    };
+  }
+  // keep_locked=false: best-effort second pass for the locked tracks; the EDA
+  // may still refuse to delete locked primitives, which is reported honestly.
+  let lockedDeleteFailed = false;
+  if (lockedIds.length > 0) {
+    try {
+      await lineApi.delete!(lockedIds);
+    } catch (error) {
+      lockedDeleteFailed = true;
+      logEvent("ripup_keep_vias_warn", "locked_delete_failed", messageOf(error));
+    }
+  }
+  // Read back what actually remains so the counts describe the real board.
+  let remainingLines: unknown[];
+  let readbackFailed = false;
+  try {
+    remainingLines = (await lineApi.getAll()) || [];
+  } catch {
+    readbackFailed = true;
+    remainingLines = [];
+  }
+  const vias = ((api?.pcb_PrimitiveVia && await api.pcb_PrimitiveVia.getAll().catch(() => [])) || []);
+  let danglingVias = 0;
+  let unlocatedVias = 0;
+  if (vias.length > 0 && !readbackFailed) {
+    const endpoints: Array<[number, number]> = [];
+    for (const line of remainingLines) endpoints.push(...lineEndpoints(line));
+    const padApi = api?.pcb_PrimitivePad;
+    const pads = (padApi && typeof padApi.getAll === "function")
+      ? (await padApi.getAll!().catch(() => []))
+      : [];
+    const padPoints: Array<[number, number] | null> = pads.map(
+      (p) => primPoint(p, ["x", "posX", "centerX"], ["y", "posY", "centerY"]));
+    for (const via of vias) {
+      const pt = primPoint(via, ["x", "posX", "centerX"], ["y", "posY", "centerY"]);
+      if (!pt) { unlocatedVias++; continue; }
+      const onTrack = endpoints.some((ep) => samePoint(pt, ep));
+      const onPad = padPoints.some((pp) => !!pp && samePoint(pt, pp));
+      if (!onTrack && !onPad) danglingVias++;
+    }
+  }
+  // Locked tracks that survive stay in remainingLines too, so
+  // deleted = before - after; unknown when the readback itself failed.
+  const tracksDeleted = readbackFailed ? null : Math.max(0, lines.length - remainingLines.length);
+  const lockedKept = keepLocked
+    ? lines.filter((l) => isLocked(l as Record<string, any>)).length
+    : (lockedDeleteFailed ? lockedIds.length : 0);
+  return {
+    ok: true,
+    cleared: true,
+    keep_vias: true,
+    tracks_deleted: tracksDeleted,
+    readback_failed: readbackFailed || undefined,
+    vias_kept: vias.length,
+    dangling_vias: danglingVias,
+    unlocated_vias: unlocatedVias,
+    locked_kept: lockedKept,
+    skipped_no_id: skippedNoId,
+    skipped_no_net: skippedNoNet,
+    locked_delete_failed: lockedDeleteFailed || undefined,
+  };
 }
 
 async function restoreSnapshotNative(params: Json): Promise<Json> {
@@ -615,7 +826,7 @@ async function executeBridgeCommand(cmd: Json): Promise<void> {
       return;
     }
     if (name === "ripup") {
-      const res = await ripupNative();
+      const res = await ripupNative(params);
       await apiPost("/api/plugin/reply", { req_id: reqId, ...res });
       return;
     }
@@ -634,6 +845,34 @@ async function executeBridgeCommand(cmd: Json): Promise<void> {
       await apiPost("/api/plugin/reply", { req_id: reqId, ...res });
       return;
     }
+    // v2.2 sidebar quick actions: the desktop sidebar re-triggers the very same
+    // functions the EDA header menu registers, so the menu behaviour is
+    // untouched and every result / error flows back to the caller verbatim.
+    if (name === "quick_sidebar") {
+      const res = await openSidebar();
+      await apiPost("/api/plugin/reply", { req_id: reqId, ...res });
+      return;
+    }
+    if (name === "quick_panel") {
+      const res = await openPanel();
+      await apiPost("/api/plugin/reply", { req_id: reqId, ...res });
+      return;
+    }
+    if (name === "quick_dfm_safe") {
+      const res = await dfmSafe();
+      await apiPost("/api/plugin/reply", { req_id: reqId, ...res });
+      return;
+    }
+    if (name === "quick_route") {
+      const res = await route();
+      await apiPost("/api/plugin/reply", { req_id: reqId, ...res });
+      return;
+    }
+    if (name === "quick_mcp_access") {
+      const res = await openMcpAccess();
+      await apiPost("/api/plugin/reply", { req_id: reqId, ...res });
+      return;
+    }
     await apiPost("/api/plugin/reply", {
       req_id: reqId, ok: false, error: "unknown_command", message: `未知命令：${name}`,
     });
@@ -649,8 +888,9 @@ async function executeBridgeCommand(cmd: Json): Promise<void> {
 }
 
 async function heartbeatTick(): Promise<void> {
-  if (bridgeBusy) return;
-  bridgeBusy = true;
+  if (heartbeatBusy) return;
+  heartbeatBusy = true;
+  let cmds: Json[] = [];
   try {
     const proj = await resolveProject();
     const res = await apiPost("/api/plugin/heartbeat", {
@@ -659,14 +899,24 @@ async function heartbeatTick(): Promise<void> {
       document_type: proj.documentType || "pcb",
       version: VERSION,
     });
-    const cmds = Array.isArray(res?.commands) ? (res.commands as Json[]) : [];
+    cmds = Array.isArray(res?.commands) ? (res.commands as Json[]) : [];
+  } catch {
+    /* desktop engine offline; silent retry on next tick */
+  } finally {
+    heartbeatBusy = false;
+  }
+  // Command execution runs outside the heartbeat guard: the next tick can
+  // still report "connected" while a routing run is in progress.
+  if (!cmds.length || commandBusy) return;
+  commandBusy = true;
+  try {
     for (const cmd of cmds) {
       await executeBridgeCommand(cmd);
     }
   } catch {
-    /* desktop engine offline; silent retry on next tick */
+    /* command failure is reported by executeBridgeCommand itself */
   } finally {
-    bridgeBusy = false;
+    commandBusy = false;
   }
 }
 
@@ -695,14 +945,42 @@ const PANEL_CANDIDATES: string[] = [
 
 async function openSidebar(): Promise<Json> {
   startBridgeLoop();
+  let serviceUp = false;
+  let desktopSidebar = false;
   try {
     const res = await apiPost("/api/window/expand", {});
     if (res && res.ok) {
-      toast("已展开右侧 GPURouter 伴随侧边栏");
-      return { ok: true, mode: "desktop_sidebar" };
+      desktopSidebar = true;
+    } else if (res && typeof res === "object" && res.desktop_sidebar === true) {
+      desktopSidebar = true;
     }
   } catch {
-    /* desktop shell not running */
+    /* desktop shell not running or service offline */
+  }
+  if (!desktopSidebar) {
+    // The local service being reachable at all (a normal JSON answer from
+    // /api/window/expand, or /api/health 200) means the desktop shell is up:
+    // never open the in-EDA panel in that case, only when 8765 is really down.
+    try {
+      const health = await apiGet("/api/health");
+      if (health && health.ok) {
+        serviceUp = true;
+        desktopSidebar = Boolean(health.desktop_sidebar) || desktopSidebar;
+      }
+    } catch {
+      /* service really unreachable */
+    }
+  }
+  if (desktopSidebar) {
+    toast("已展开右侧 GPURouter 伴随侧边栏");
+    return { ok: true, mode: "desktop_sidebar" };
+  }
+  if (serviceUp) {
+    // Local service is alive but the desktop shell is not attached (e.g.
+    // started headless): bring the existing companion window forward and
+    // report it, instead of popping the redundant in-EDA panel.
+    toast("桌面侧边栏未运行，已请求置顶现有侧边栏；如未显示请双击桌面 GPURouter 图标", "info");
+    return { ok: true, mode: "desktop_sidebar_offline" };
   }
   toast("未检测到桌面侧边栏，正在打开 EDA 内置面板（建议双击桌面 GPURouter 图标启动侧边栏）", "warn");
   return openPanel();
@@ -823,6 +1101,21 @@ export async function route(): Promise<Json> {
       /* engine applies its own DFM floor even if audit is absent */
     }
 
+    // v2.2 perf L1: carry the same "v2.2 布线改进（推荐）" switch set the
+    // sidebar sends by default (capabilities.v22_core_keys from /api/health,
+    // single source of truth).  Without it the EDA one-click path ran with the
+    // plain humanlike preset only, unlike the sidebar.
+    let presetEnv: Json = {};
+    try {
+      const health = await apiGet("/api/health");
+      const caps = health && health.capabilities;
+      if (caps && Array.isArray(caps.v22_core_keys) && caps.v22_core_keys.length) {
+        for (const key of caps.v22_core_keys) presetEnv[String(key)] = "1";
+      }
+    } catch {
+      /* engine keeps its defaults when capabilities are unavailable */
+    }
+
     const started = await apiPost("/api/route", {
       board_path: pull.board_path,
       project,
@@ -832,6 +1125,7 @@ export async function route(): Promise<Json> {
       dfm_safe: true,
       keep_manual_routes: true,
       max_iters: 12,
+      preset_env: presetEnv,
       rule_overrides: overrides,
     });
     if (!started.ok || !started.job_id) {
@@ -843,14 +1137,21 @@ export async function route(): Promise<Json> {
     await openSidebar();
 
     let snapshot: Json | null = null;
-    for (let index = 0; index < MAX_POLLS; index += 1) {
+    // Keep polling while the job is alive.  `state` leaves queued/routing
+    // only on done/error; a transient `!state.ok` (the sidebar restarting,
+    // a slow status read) must not count as a terminal state.
+    for (let index = 0; ; index += 1) {
       await sleep(POLL_MS);
       const state = await apiGet(`/api/status?job_id=${encodeURIComponent(jobId)}`);
       if (!state.ok) continue;
       snapshot = state;
       if (state.state === "done" || state.state === "error") break;
+      if (index + 1 === POLL_WARN_POLLS) {
+        toast("布线仍在进行（大板可跑很久），可打开侧边栏查看实时进度");
+        logEvent("route_wait", "ok", `job=${jobId}; elapsed=${Math.round(((index + 1) * POLL_MS) / 1000)}s`);
+      }
     }
-    if (!snapshot) throw new Error("状态轮询超时，未取得任务结果");
+    if (!snapshot) throw new Error("状态轮询失败，未取得任务结果");
     if (snapshot.state !== "done") {
       throw new Error(`布线未成功：${snapshot.error || snapshot.state}`);
     }
@@ -905,4 +1206,4 @@ export function deactivate(): Json {
   return { ok: true };
 }
 
-export { dfmSafe, route, openSidebar, openPanel, openMcpAccess, about, validateSesBeforeApply, restoreSnapshotNative, captureAndSaveSnapshot };
+export { dfmSafe, route, openSidebar, openPanel, openMcpAccess, about, validateSesBeforeApply, restoreSnapshotNative, captureAndSaveSnapshot, ripupNative };

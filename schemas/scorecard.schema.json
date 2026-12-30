@@ -1,0 +1,135 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "gpurouter://schemas/scorecard.schema.json",
+  "title": "GPURouter arena bench scorecard (gpurouter.arena.bench/1)",
+  "description": "Machine-readable contract for `gpurouter arena bench --json`: one unified deterministic scorecard. Two shapes: a full scorecard (tier run) or an error object (unknown engine / baseline) with an `error` member. Timing fields (wall_ms, wall_ms_sum, wall_ms_total, wall_ms_ratio) are the only run-to-run variance.",
+  "oneOf": [
+    {"$ref": "#/$defs/scorecard"},
+    {"$ref": "#/$defs/error_object"}
+  ],
+  "$defs": {
+    "drc_triple": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clearance_error", "connection_error", "edge_clearance"],
+      "properties": {
+        "clearance_error": {"type": "integer", "minimum": 0},
+        "connection_error": {"type": "integer", "minimum": 0},
+        "edge_clearance": {"type": "integer", "minimum": 0}
+      }
+    },
+    "case_entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["case", "kind", "engine_id", "completion_pct", "routed_tasks",
+                   "total_tasks", "via_count", "corner_count", "deg45_rate",
+                   "length_mil", "wall_ms", "drc", "first_violation", "error"],
+      "properties": {
+        "case": {"type": "string"},
+        "kind": {"type": "string", "enum": ["smoke_scenario", "public_board"]},
+        "engine_id": {"type": "string"},
+        "completion_pct": {"type": "number"},
+        "routed_tasks": {"type": "integer", "minimum": 0},
+        "total_tasks": {"type": "integer", "minimum": 0},
+        "via_count": {"type": "integer", "minimum": 0},
+        "corner_count": {"type": "integer", "minimum": 0},
+        "deg45_rate": {"type": "number"},
+        "length_mil": {"type": "number"},
+        "wall_ms": {"type": "number"},
+        "drc": {"$ref": "#/$defs/drc_triple"},
+        "first_violation": {"type": "string"},
+        "error": {"type": "string"}
+      }
+    },
+    "delta": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["available"],
+      "properties": {
+        "available": {"type": "boolean"},
+        "note": {"type": "string"},
+        "completion_pp": {"type": "number"},
+        "via_count_diff": {"type": "integer"},
+        "corner_count_diff": {"type": "integer"},
+        "deg45_pp": {"type": "number"},
+        "length_mil_diff": {"type": "number"},
+        "wall_ms_ratio": {"type": ["number", "null"]}
+      }
+    },
+    "totals": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cases", "cases_ok", "via_count", "corner_count", "length_mil",
+                   "completion_pct_min", "wall_ms_sum"],
+      "properties": {
+        "cases": {"type": "integer", "minimum": 0},
+        "cases_ok": {"type": "integer", "minimum": 0},
+        "via_count": {"type": "integer"},
+        "corner_count": {"type": "integer"},
+        "length_mil": {"type": "number"},
+        "completion_pct_min": {"type": "number"},
+        "wall_ms_sum": {"type": "number"}
+      }
+    },
+    "gates": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["no_errors", "exact_drc_zero", "full_completion", "all_pass"],
+      "properties": {
+        "no_errors": {"type": "boolean"},
+        "exact_drc_zero": {"type": "boolean"},
+        "full_completion": {"type": "boolean"},
+        "all_pass": {"type": "boolean"}
+      }
+    },
+    "scorecard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "units", "tier", "engine_id", "baseline_id",
+                   "baseline_skipped", "prefer_gpu", "pitch_mil", "max_iters",
+                   "cases", "results", "baseline_results", "deltas", "totals",
+                   "gates", "failure_first_cause", "tier_note", "wall_ms_total"],
+      "properties": {
+        "schema": {"const": "gpurouter.arena.bench/1"},
+        "units": {"const": "mil"},
+        "tier": {"type": "string", "enum": ["smoke", "fast", "full"]},
+        "engine_id": {"type": "string"},
+        "baseline_id": {"type": "string"},
+        "baseline_skipped": {"type": "boolean"},
+        "prefer_gpu": {"type": "boolean"},
+        "pitch_mil": {"type": "number"},
+        "max_iters": {"type": "integer"},
+        "cases": {"type": "array", "items": {"type": "string"}},
+        "results": {"type": "array", "items": {"$ref": "#/$defs/case_entry"}},
+        "baseline_results": {"type": "array", "items": {"$ref": "#/$defs/case_entry"}},
+        "deltas": {"type": "array", "items": {"$ref": "#/$defs/delta"}},
+        "totals": {"$ref": "#/$defs/totals"},
+        "gates": {"$ref": "#/$defs/gates"},
+        "failure_first_cause": {"type": ["string", "null"]},
+        "tier_note": {"type": "string"},
+        "wall_ms_total": {"type": "number"}
+      }
+    },
+    "error_object": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "units", "tier", "engine_id", "error"],
+      "properties": {
+        "schema": {"const": "gpurouter.arena.bench/1"},
+        "units": {"const": "mil"},
+        "tier": {"type": "string"},
+        "engine_id": {"type": "string"},
+        "error": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["code", "message", "available"],
+          "properties": {
+            "code": {"type": "string", "enum": ["engine_not_registered", "baseline_not_registered"]},
+            "message": {"type": "string"},
+            "available": {"type": "array", "items": {"type": "string"}}
+          }
+        }
+      }
+    }
+  }
+}

@@ -11,6 +11,7 @@ from __future__ import annotations
 import glob
 import json
 import os
+from pathlib import Path
 import sys
 
 import pytest
@@ -18,11 +19,10 @@ from shapely.geometry import box
 
 # ASCII junction bootstrap: discover the Chinese-named package dir without
 # hard-coding non-ASCII path segments (CUDA NVRTC cannot open non-ASCII temp).
-_PKG = glob.glob("E:/gpurouter/*/gpurouter/__init__.py")
-if _PKG:
-    sys.path.insert(0, os.path.dirname(os.path.dirname(_PKG[0])))
-else:
-    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# v2.3 P0 test-debt cleanup: resolve against this checkout, never a private E: mirror.
+_PKG = str(Path(__file__).resolve().parents[1])
+if _PKG not in sys.path:
+    sys.path.insert(0, _PKG)
 
 from gpurouter.core.ir import (  # noqa: E402
     BoardIR, DRCReport, DRCViolation, Pad, build_standard_stackup,

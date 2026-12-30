@@ -1,0 +1,39 @@
+{
+  "_doc": "默认三档线宽表 (没有作者参考时用); 字段与 rules_*.json 一致, 钩子无需区分",
+  "schema_version": "author_rules/1",
+  "unit": "mil",
+  "kind": "default_table",
+  "source": "scratch/acceptance_criteria_zhinang_20261218.md 第二部分 默认三档线宽表",
+  "learned_from_boards": [],
+  "width_tiers": {
+    "signal": 5.12,
+    "power_branch": 10.92,
+    "power_trunk": 12.08,
+    "note": "默认表基准值; 实际使用前必须过 resolve_width_tiers 按本板规则最小线宽放大并夹到本板该类规则最小线宽之上"
+  },
+  "netclass": {
+    "signal": {
+      "trunk_width_mil": 5.12,
+      "branch_width_mil": 5.12
+    },
+    "power": {
+      "trunk_width_mil": 12.08,
+      "branch_width_mil": 10.92
+    },
+    "gnd": {
+      "trunk_width_mil": 10.92,
+      "branch_width_mil": 10.92
+    },
+    "differential": {
+      "trunk_width_mil": 4.0,
+      "branch_width_mil": 4.0
+    }
+  },
+  "differential_base_mil": 4.0,
+  "classes": [
+    "power",
+    "gnd",
+    "differential",
+    "signal"
+  ]
+}

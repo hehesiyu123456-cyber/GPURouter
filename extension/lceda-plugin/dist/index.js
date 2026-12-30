@@ -14,10 +14,11 @@
  */
 "use strict";
 
+if (typeof exports === "undefined") { var exports = {}; }
 // EasyEDA Pro sandbox safety fallback: prevent ReferenceError when CommonJS `exports` is absent.
 var exports = typeof exports !== "undefined" ? exports : {};
 
-var VERSION = "2.1.0-beta";
+var VERSION = "2.4.0";
 var BASE_DEFAULT = "http://127.0.0.1:8765";
 var PANEL_IFRAME = "/iframe/panel.html";
 var PANEL_IFRAME_ID = "gpurouter-panel";
@@ -26,11 +27,22 @@ var PANEL_WIDTH = 640;
 var PANEL_HEIGHT = 820;
 var PANEL_VIEW_MARGIN = 120;
 var POLL_MS = 1500;
-var MAX_POLLS = 1200;
+// No hard cap on the wait: a large board can legitimately run for hours
+// (the panel/sidebar polls without a limit too).  A real failure sets
+// state === "error"; while state is still "routing" the job is alive and the
+// old 1200 x 1.5 s = 30 min cap turned a running job into a fake
+// "布线未成功：routing" error.  POLL_WARN_POLLS only nudges the console.
+var POLL_WARN_POLLS = 120;
 var HEARTBEAT_MS = 1200;
 
 var bridgeTimer = null;
-var bridgeBusy = false;
+// Two independent guards: heartbeatBusy only protects the heartbeat POST
+// itself (so it keeps firing while a long routing command runs), and
+// commandBusy serialises command execution.  Sharing one flag made the
+// heartbeat stop for the whole routing run and the sidebar fell back to
+// "waiting for EasyEDA".
+var heartbeatBusy = false;
+var commandBusy = false;
 
 function baseUrl() {
   return BASE_DEFAULT;
@@ -183,10 +195,40 @@ async function resolveProject() {
       if (doc) {
         if (!found.uuid) found.uuid = String(doc.projectUuid || "");
         if (doc.documentType) found.documentType = String(doc.documentType);
+        // Some EDA builds only carry the board name on the document info.
+        if (!found.name) {
+          var docName = String(doc.name || doc.title || doc.documentName || "");
+          if (docName) {
+            found.name = docName;
+            found.source = found.source || "eda.dmt_SelectControl";
+          }
+        }
       }
     }
   } catch (_e) {
     /* ignore */
+  }
+  // dmt_Project returns an empty project in the real EasyEDA Pro editor; the
+  // DSN export is the path route() already proved returns the real board name
+  // (e.g. "Teensy 4.1..." / "PCB1").  Use it as the verified fallback.
+  if (!found.name && api && api.pcb_ManufactureData && typeof api.pcb_ManufactureData.getDsnFile === "function") {
+    try {
+      var file = await api.pcb_ManufactureData.getDsnFile("board");
+      var dsnName = String((file && file.name) || "");
+      if (dsnName) {
+        found.name = dsnName.replace(/\.dsn$/i, "") || dsnName;
+        found.source = "eda.pcb_ManufactureData.getDsnFile";
+      }
+    } catch (_e2) {
+      /* not in PCB view or export failed: fall through to the stable label */
+    }
+  }
+  // Never hand the sidebar an empty project: a live extension means the
+  // sidebar must stay unlocked.  The fixed fallback label is stable so the
+  // sidebar can recognise it (see applyLceda).
+  if (!found.name) {
+    found.name = "当前 PCB";
+    found.source = "fallback";
   }
   return found;
 }
@@ -345,15 +387,159 @@ async function applySesNative(sesText, opts) {
   return { ok: true, imported: !!imported, lines: lines, vias: vias, poured: poured, drc_passed: drcPassed };
 }
 
-async function ripupNative() {
+function lineEndpoints(rec) {
+  var pts = [];
+  var push = function (x, y) {
+    var nx = Number(x), ny = Number(y);
+    if (Number.isFinite(nx) && Number.isFinite(ny)) pts.push([nx, ny]);
+  };
+  if (!rec || typeof rec !== "object") return pts;
+  push(rec.startX ?? rec.sx ?? rec.x1, rec.startY ?? rec.sy ?? rec.y1);
+  push(rec.endX ?? rec.ex ?? rec.x2, rec.endY ?? rec.ey ?? rec.y2);
+  var s = rec.start ?? rec.p1;
+  if (s && typeof s === "object") push(s.x, s.y);
+  var e = rec.end ?? rec.p2;
+  if (e && typeof e === "object") push(e.x, e.y);
+  return pts;
+}
+
+function primPoint(rec, xKeys, yKeys) {
+  if (!rec || typeof rec !== "object") return null;
+  var x = NaN, y = NaN;
+  for (var i = 0; i < xKeys.length; i++) { var nx = Number(rec[xKeys[i]]); if (Number.isFinite(nx)) { x = nx; break; } }
+  for (var j = 0; j < yKeys.length; j++) { var ny = Number(rec[yKeys[j]]); if (Number.isFinite(ny)) { y = ny; break; } }
+  return Number.isFinite(x) && Number.isFinite(y) ? [x, y] : null;
+}
+
+function samePoint(a, b) {
+  return Math.abs(a[0] - b[0]) <= 1e-6 && Math.abs(a[1] - b[1]) <= 1e-6;
+}
+
+async function ripupNative(params) {
   var api = host();
-  var doc = api && api.pcb_Document;
-  if (!doc || typeof doc.clearRouting !== "function") {
-    throw new Error("当前嘉立创 EDA 版本不支持 pcb_Document.clearRouting");
+  var keepVias = !!params && params.keep_vias === true;
+  if (!keepVias) {
+    var doc = api && api.pcb_Document;
+    if (!doc || typeof doc.clearRouting !== "function") {
+      throw new Error("当前嘉立创 EDA 版本不支持 pcb_Document.clearRouting");
+    }
+    await captureAndSaveSnapshot("before_ripup");
+    await doc.clearRouting("all");
+    return { ok: true, cleared: true };
+  }
+  var lineApi = api && api.pcb_PrimitiveLine;
+  if (!lineApi || typeof lineApi.getAll !== "function" || typeof lineApi.delete !== "function") {
+    logEvent("ripup_keep_vias_warn", "api_missing", "pcb_PrimitiveLine.delete unavailable");
+    return {
+      ok: false,
+      cleared: false,
+      error: "keep_vias_unsupported",
+      message: "当前嘉立创 EDA 版本不支持按对象删除走线（pcb_PrimitiveLine.delete），无法保留过孔；画布未改动。",
+    };
   }
   await captureAndSaveSnapshot("before_ripup");
-  await doc.clearRouting("all");
-  return { ok: true, cleared: true };
+  var lines = (await lineApi.getAll()) || [];
+  var keepLocked = !params || params.keep_locked !== false;
+  var doomedIds = [];
+  var lockedIds = [];
+  var skippedNoId = 0;
+  var skippedNoNet = 0;
+  var isLocked = function (rec) { return rec && (rec.primitiveLock === true || rec.locked === true); };
+  var hasNet = function (rec) { return !!(rec && (rec.net || rec.netId || rec.netName)); };
+  var anyNet = lines.some(function (l) { return hasNet(l); });
+  for (var li = 0; li < lines.length; li++) {
+    var rec = lines[li];
+    var id = rec ? (rec.primitiveId ?? rec.id) : undefined;
+    if (isLocked(rec)) {
+      if (keepLocked) continue;
+      if (id === undefined || id === null) { skippedNoId++; continue; }
+      lockedIds.push(id);
+      continue;
+    }
+    if (anyNet && !hasNet(rec)) { skippedNoNet++; continue; }
+    if (id === undefined || id === null) { skippedNoId++; continue; }
+    doomedIds.push(id);
+  }
+  try {
+    if (doomedIds.length > 0) {
+      await lineApi.delete(doomedIds);
+    }
+  } catch (error) {
+    logEvent("ripup_keep_vias_warn", "delete_failed", messageOf(error));
+    return {
+      ok: false,
+      cleared: false,
+      error: "track_delete_failed",
+      message: "删除走线失败（过孔未被触碰，画布可用快照里的 DSN 通过「导入」恢复）：" + messageOf(error),
+      locked_kept: lockedIds.length,
+      skipped_no_id: skippedNoId,
+      skipped_no_net: skippedNoNet,
+    };
+  }
+  var lockedDeleteFailed = false;
+  if (lockedIds.length > 0) {
+    try {
+      await lineApi.delete(lockedIds);
+    } catch (error) {
+      lockedDeleteFailed = true;
+      logEvent("ripup_keep_vias_warn", "locked_delete_failed", messageOf(error));
+    }
+  }
+  var remainingLines;
+  var readbackFailed = false;
+  try {
+    remainingLines = (await lineApi.getAll()) || [];
+  } catch (_e) {
+    readbackFailed = true;
+    remainingLines = [];
+  }
+  var vias = (api && api.pcb_PrimitiveVia)
+    ? (await api.pcb_PrimitiveVia.getAll().catch(function () { return []; })) || []
+    : [];
+  var danglingVias = 0;
+  var unlocatedVias = 0;
+  if (vias.length > 0 && !readbackFailed) {
+    var endpoints = [];
+    for (var ri = 0; ri < remainingLines.length; ri++) {
+      var eps = lineEndpoints(remainingLines[ri]);
+      for (var ei = 0; ei < eps.length; ei++) endpoints.push(eps[ei]);
+    }
+    var padApi = api && api.pcb_PrimitivePad;
+    var pads = (padApi && typeof padApi.getAll === "function")
+      ? (await padApi.getAll().catch(function () { return []; })) || []
+      : [];
+    var padPoints = [];
+    for (var pi = 0; pi < pads.length; pi++) {
+      padPoints.push(primPoint(pads[pi], ["x", "posX", "centerX"], ["y", "posY", "centerY"]));
+    }
+    for (var vi = 0; vi < vias.length; vi++) {
+      var pt = primPoint(vias[vi], ["x", "posX", "centerX"], ["y", "posY", "centerY"]);
+      if (!pt) { unlocatedVias++; continue; }
+      var onTrack = false;
+      for (var ti = 0; ti < endpoints.length; ti++) { if (samePoint(pt, endpoints[ti])) { onTrack = true; break; } }
+      var onPad = false;
+      for (var ai = 0; ai < padPoints.length; ai++) { var pp = padPoints[ai]; if (pp && samePoint(pt, pp)) { onPad = true; break; } }
+      if (!onTrack && !onPad) danglingVias++;
+    }
+  }
+  var tracksDeleted = readbackFailed ? null : Math.max(0, lines.length - remainingLines.length);
+  var lockedKept = keepLocked
+    ? lines.filter(function (l) { return isLocked(l); }).length
+    : (lockedDeleteFailed ? lockedIds.length : 0);
+  return {
+    ok: true,
+    cleared: true,
+    keep_vias: true,
+    tracks_deleted: tracksDeleted,
+    readback_failed: readbackFailed || undefined,
+    vias_kept: vias.length,
+    dangling_vias: danglingVias,
+    unlocated_vias: unlocatedVias,
+    locked_kept: lockedKept,
+    skipped_no_id: skippedNoId,
+    skipped_no_net: skippedNoNet,
+    locked_delete_failed: lockedDeleteFailed || undefined
+  };
 }
 
 async function restoreSnapshotNative(params) {
@@ -540,7 +726,7 @@ async function executeBridgeCommand(cmd) {
       return;
     }
     if (name === "ripup") {
-      var r2 = await ripupNative();
+      var r2 = await ripupNative(params);
       r2.req_id = reqId;
       await apiPost("/api/plugin/reply", r2);
       return;
@@ -563,6 +749,39 @@ async function executeBridgeCommand(cmd) {
       await apiPost("/api/plugin/reply", r5);
       return;
     }
+    // v2.2 sidebar quick actions: the desktop sidebar re-triggers the very same
+    // functions the EDA header menu registers, so the menu behaviour is
+    // untouched and every result / error flows back to the caller verbatim.
+    if (name === "quick_sidebar") {
+      var r6 = await openSidebar();
+      r6.req_id = reqId;
+      await apiPost("/api/plugin/reply", r6);
+      return;
+    }
+    if (name === "quick_panel") {
+      var r7 = await openPanel();
+      r7.req_id = reqId;
+      await apiPost("/api/plugin/reply", r7);
+      return;
+    }
+    if (name === "quick_dfm_safe") {
+      var r8 = await dfmSafe();
+      r8.req_id = reqId;
+      await apiPost("/api/plugin/reply", r8);
+      return;
+    }
+    if (name === "quick_route") {
+      var r9 = await route();
+      r9.req_id = reqId;
+      await apiPost("/api/plugin/reply", r9);
+      return;
+    }
+    if (name === "quick_mcp_access") {
+      var r10 = await openMcpAccess();
+      r10.req_id = reqId;
+      await apiPost("/api/plugin/reply", r10);
+      return;
+    }
     await apiPost("/api/plugin/reply", {
       req_id: reqId, ok: false, error: "unknown_command", message: "未知命令：" + name,
     });
@@ -576,8 +795,9 @@ async function executeBridgeCommand(cmd) {
 }
 
 async function heartbeatTick() {
-  if (bridgeBusy) return;
-  bridgeBusy = true;
+  if (heartbeatBusy) return;
+  heartbeatBusy = true;
+  var cmds = [];
   try {
     var proj = await resolveProject();
     var res = await apiPost("/api/plugin/heartbeat", {
@@ -586,14 +806,24 @@ async function heartbeatTick() {
       document_type: proj.documentType || "pcb",
       version: VERSION,
     });
-    var cmds = res && Array.isArray(res.commands) ? res.commands : [];
-    for (var i = 0; i < cmds.length; i += 1) {
-      await executeBridgeCommand(cmds[i]);
-    }
+    cmds = res && Array.isArray(res.commands) ? res.commands : [];
   } catch (_e) {
     /* desktop engine offline; silent retry on next tick */
   } finally {
-    bridgeBusy = false;
+    heartbeatBusy = false;
+  }
+  // Command execution runs outside the heartbeat guard: the next tick can
+  // still report "connected" while a routing run is in progress.
+  if (!cmds.length || commandBusy) return;
+  commandBusy = true;
+  try {
+    for (var i = 0; i < cmds.length; i += 1) {
+      await executeBridgeCommand(cmds[i]);
+    }
+  } catch (_e2) {
+    /* command failure is reported by executeBridgeCommand itself */
+  } finally {
+    commandBusy = false;
   }
 }
 
@@ -620,13 +850,38 @@ var PANEL_CANDIDATES = [
 
 async function openSidebar() {
   startBridgeLoop();
+  var serviceUp = false;
+  var desktopSidebar = false;
   try {
     var res = await apiPost("/api/window/expand", {});
     if (res && res.ok) {
-      toast("已展开右侧 GPURouter 伴随侧边栏");
-      return { ok: true, mode: "desktop_sidebar" };
+      desktopSidebar = true;
+    } else if (res && typeof res === "object" && res.desktop_sidebar === true) {
+      desktopSidebar = true;
     }
   } catch (_e) {}
+  if (!desktopSidebar) {
+    // The local service being reachable at all (a normal JSON answer from
+    // /api/window/expand, or /api/health 200) means the desktop shell is up:
+    // never open the in-EDA panel in that case, only when 8765 is really down.
+    try {
+      var health = await apiGet("/api/health");
+      if (health && health.ok) {
+        serviceUp = true;
+        desktopSidebar = Boolean(health.desktop_sidebar) || desktopSidebar;
+      }
+    } catch (_e2) {}
+  }
+  if (desktopSidebar) {
+    toast("已展开右侧 GPURouter 伴随侧边栏");
+    return { ok: true, mode: "desktop_sidebar" };
+  }
+  if (serviceUp) {
+    // Local service is alive but the desktop shell is not attached (e.g.
+    // started headless): report it instead of popping the redundant panel.
+    toast("桌面侧边栏未运行，已请求置顶现有侧边栏；如未显示请双击桌面 GPURouter 图标", "info");
+    return { ok: true, mode: "desktop_sidebar_offline" };
+  }
   toast("未检测到桌面侧边栏，正在打开 EDA 内置面板（建议双击桌面 GPURouter 图标启动侧边栏）", "warn");
   return openPanel();
 }
@@ -744,6 +999,21 @@ async function route() {
       if (audit.ok && audit.dfm) overrides = audit.dfm.recommendations || null;
     } catch (_e) {}
 
+    // v2.2 perf L1: carry the same "v2.2 布线改进（推荐）" switch set the
+    // sidebar sends by default (capabilities.v22_core_keys from /api/health,
+    // single source of truth).  Without it the EDA one-click path ran with
+    // the plain humanlike preset only, unlike the sidebar.
+    var presetEnv = {};
+    try {
+      var health = await apiGet("/api/health");
+      var caps = health && health.capabilities;
+      if (caps && Array.isArray(caps.v22_core_keys) && caps.v22_core_keys.length) {
+        for (var keyIdx = 0; keyIdx < caps.v22_core_keys.length; keyIdx += 1) {
+          presetEnv[String(caps.v22_core_keys[keyIdx])] = "1";
+        }
+      }
+    } catch (_he) {}
+
     var started = await apiPost("/api/route", {
       board_path: pull.board_path,
       project: project,
@@ -753,6 +1023,7 @@ async function route() {
       dfm_safe: true,
       keep_manual_routes: true,
       max_iters: 12,
+      preset_env: presetEnv,
       rule_overrides: overrides,
     });
     if (!started.ok || !started.job_id) {
@@ -764,14 +1035,21 @@ async function route() {
     await openSidebar();
 
     var snapshot = null;
-    for (var index = 0; index < MAX_POLLS; index += 1) {
+    // Keep polling while the job is alive.  state leaves queued/routing only
+    // on done/error; a transient !state.ok (sidebar restarting, slow status
+    // read) must not count as a terminal state.
+    for (var index = 0; ; index += 1) {
       await sleep(POLL_MS);
       var state = await apiGet("/api/status?job_id=" + encodeURIComponent(jobId));
       if (!state.ok) continue;
       snapshot = state;
       if (state.state === "done" || state.state === "error") break;
+      if (index + 1 === POLL_WARN_POLLS) {
+        toast("布线仍在进行（大板可跑很久），可打开侧边栏查看实时进度");
+        logEvent("route_wait", "ok", "job=" + jobId + "; elapsed=" + Math.round(((index + 1) * POLL_MS) / 1000) + "s");
+      }
     }
-    if (!snapshot) throw new Error("状态轮询超时，未取得任务结果");
+    if (!snapshot) throw new Error("状态轮询失败，未取得任务结果");
     if (snapshot.state !== "done") {
       throw new Error("布线未成功：" + (snapshot.error || snapshot.state));
     }
@@ -837,4 +1115,5 @@ exports.about = about;
 exports.validateSesBeforeApply = validateSesBeforeApply;
 exports.restoreSnapshotNative = restoreSnapshotNative;
 exports.captureAndSaveSnapshot = captureAndSaveSnapshot;
+exports.ripupNative = ripupNative;
 exports.__esModule = true;

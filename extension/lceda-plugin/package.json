@@ -1,9 +1,9 @@
 {
   "name": "gpurouter-lceda-plugin",
-  "version": "2.1.0-beta",
+  "version": "2.4.0",
   "private": true,
   "description": "GPURouter LCEDA Pro bridge extension (source). Shipped artefact is dist/index.js.",
-  "license": "MIT",
+  "license": "LicenseRef-MITNC-1.0",
   "main": "dist/index.js",
   "scripts": {
     "check": "node --check dist/index.js",

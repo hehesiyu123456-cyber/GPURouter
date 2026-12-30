@@ -3,7 +3,7 @@
 Emits a single-file dark-themed HTML report plus a paired Markdown summary
 under the active output directory or ``%LOCALAPPDATA%\\GPURouter\\reports\\``.
 
-Branding rule: official 7x7 dot-matrix Halberd SVG LOGO + ``GPURouter v2.1.0-beta``
+Branding rule: official 7x7 dot-matrix Halberd SVG LOGO + ``GPURouter v2.4.0``
 + ``MITNC-1.0`` badge only. Zero external network calls and zero disallowed
 third-party client references.
 """
@@ -149,18 +149,17 @@ def _extract_metrics(job_report: Optional[Dict[str, Any]], board_name: str) -> D
 
     b_name = str(board_name or board_meta.get("name") or rep.get("board_name") or "未命名工程")
     # BoardIR.summary_dict()["layers"] is a list of layer names, while older /
-    # custom payloads may carry an integer scalar.  Accept both without TypeError.
+    # custom payloads may carry an integer scalar.  Accept both without TypeError,
+    # and prefer an explicit ``num_layers`` scalar when both keys are present.
     raw_layers = board_meta.get("num_layers")
-    if raw_layers is None:
+    if isinstance(raw_layers, bool) or raw_layers is None:
         raw_layers = board_meta.get("layers")
-    if isinstance(raw_layers, (list, tuple, set)):
-        layer_count = len(raw_layers)
-    elif isinstance(raw_layers, dict):
+    if isinstance(raw_layers, (list, tuple, set, dict)):
         layer_count = len(raw_layers)
     else:
         try:
-            layer_count = int(raw_layers or 0)
-        except (TypeError, ValueError):
+            layer_count = max(0, int(float(raw_layers))) if raw_layers not in (None, "") else 0
+        except (TypeError, ValueError, OverflowError):
             layer_count = 0
     return {
         "board_name": b_name,

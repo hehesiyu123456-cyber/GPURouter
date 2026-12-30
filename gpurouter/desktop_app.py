@@ -39,6 +39,26 @@ _STOP_EVENT = threading.Event()
 _WINDOW: Optional[Any] = None
 
 
+def _brand_icon_path() -> Optional[Path]:
+    """Resolve the official multi-res brand .ico (source tree or installed app)."""
+    candidates = [
+        Path(__file__).resolve().parents[1] / "assets" / "brand" / "gpurouter.ico",
+        Path(sys.executable).resolve().parent / "assets" / "brand" / "gpurouter.ico",
+        Path(sys.executable).resolve().parent.parent / "assets" / "brand" / "gpurouter.ico",
+    ]
+    return next((p for p in candidates if p.is_file()), None)
+
+
+def _set_app_user_model_id(app_id: str) -> None:
+    """Give the process its own taskbar group so it does not inherit pythonw's icon."""
+    try:
+        import ctypes
+
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(app_id)  # type: ignore[attr-defined]
+    except Exception:  # noqa: BLE001 - non-Windows / old shell32
+        pass
+
+
 def build_arg_parser() -> argparse.ArgumentParser:
     """Build the ``python -m gpurouter.desktop_app`` argument parser."""
     parser = argparse.ArgumentParser(
@@ -235,7 +255,14 @@ def _run_native(webview_mod: Any, server: WorkbenchServer, url: str, args: argpa
         pass
 
     try:
-        webview_mod.start(debug=False, http_server=False)
+        # pywebview takes the window icon at start(); without it Windows shows
+        # the generic pythonw icon in the taskbar.
+        _icon = _brand_icon_path()
+        try:
+            webview_mod.start(debug=False, http_server=False,
+                              icon=str(_icon) if _icon else None)
+        except TypeError:  # older pywebview without the `icon` keyword
+            webview_mod.start(debug=False, http_server=False)
     except Exception as exc:  # noqa: BLE001
         print(f"[desktop_app] WebView2 启动失败（{exc}），降级为系统浏览器：{url}", flush=True)
         webbrowser.open(url)
@@ -250,6 +277,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     """Start the loopback server, then open the native window (or browser)."""
     args = build_arg_parser().parse_args(list(argv) if argv is not None else None)
     _STOP_EVENT.clear()
+    _set_app_user_model_id("GPURouter.Desktop")
     from .gpu_gate import apply_jit_environment
 
     apply_jit_environment()

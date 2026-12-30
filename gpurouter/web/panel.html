@@ -327,6 +327,7 @@
       <span class="name">GPURouter</span><span class="sub">布线面板</span>
     </div>
     <div class="dockbtns">
+      <button id="langBtn" title="切换语言 / Switch language">中<span style="opacity:.55">/</span>EN</button>
       <button id="dockExpandBtn" title="呼出并固定右侧伴随侧边栏">固定到侧边栏</button>
       <button id="dockCollapseBtn" title="将右侧伴随侧边栏收起到屏幕边缘">收到侧边栏</button>
     </div>
@@ -339,19 +340,19 @@
 
   <div class="scene-grid" id="sceneGrid" role="group" aria-label="高速布线助手场景">
     <button type="button" class="scene-card" data-scene="probe" title="10 秒快探布局，找出拥堵堵点并在画布定位">
-      <span class="st">🔍 10秒快探布局</span>
+      <span class="st">10秒快探布局</span>
       <span class="sd">验布局找堵点</span>
     </button>
     <button type="button" class="scene-card active" data-scene="humanlike" title="总线平行熨烫 + IPC-2152 自适应线宽 + 差分等长 + 0/0/0">
-      <span class="st">⚡ 一键精布 (像人布)</span>
+      <span class="st">一键精布 (像人布)</span>
       <span class="sd">总线熨烫 · 自适应</span>
     </button>
     <button type="button" class="scene-card" data-scene="patch" title="保留已有人工走线和引导过孔，只补未连线">
-      <span class="st">🧩 局部补线 (锁人工)</span>
+      <span class="st"> 局部补线 (锁人工)</span>
       <span class="sd">只补未连飞线</span>
     </button>
     <button type="button" class="scene-card" data-scene="speed" title="快速验证布局迭代，缩短寻路轮次">
-      <span class="st">🚀 极速初版试探</span>
+      <span class="st"> 极速初版试探</span>
       <span class="sd">快速迭代验证</span>
     </button>
   </div>
@@ -363,7 +364,7 @@
   </div>
 
   <details class="adv-rules" id="advRules">
-    <summary><i class="chev"></i>⚙️ 高级布线规则<span class="summary-text" id="advSummary">1oz · ΔT10°C · 自适应 · 差分 · 锁人工</span></summary>
+    <summary><i class="chev"></i>️ 高级布线规则<span class="summary-text" id="advSummary">1oz · ΔT10°C · 自适应 · 差分 · 锁人工</span></summary>
     <div class="adv-body">
       <div class="adv-row">
         <label for="presetSel">布线档位</label>
@@ -379,6 +380,8 @@
           <option value="reference">标准参照（回归基线）</option>
         </select>
         <label id="modeActive" title="当前任务实际生效的预设" style="color:var(--text-3)">—</label>
+        <label class="chk hidden" id="v22CoreRow" title="实测：更贴合 45° 和 90° 规则（M2 板 45° 合规率 0.67 → 0.91）、过孔更少（T6 板 204 → 165），耗时略增"><input type="checkbox" id="v22CoreChk"><span id="v22CoreLbl">v2.2 布线改进（推荐）</span></label>
+        <label class="chk hidden" id="v22MsnRow" title="实验性：多引脚网从已布好的同网铜上多点起布。11 块板实测布通率不降、过孔持平或更少、拐点更少；小板和大板会慢两到三成"><input type="checkbox" id="v22MsnChk"><span id="v22MsnLbl">多源子树（过孔更少）</span></label>
       </div>
       <div class="adv-row">
         <label for="copperOzSel">铜厚温升</label>
@@ -387,9 +390,9 @@
         <span id="ipcPanelBadge" style="flex:1;min-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
       </div>
       <div class="adv-row" style="gap:14px">
-        <label class="chk"><input type="checkbox" id="keepManualChk" checked>保留已有人工走线与引导过孔</label>
-        <label class="chk" title="按 IPC-2152 载流与受控阻抗分级计算每网线宽，并在 BGA/细间距密集区自动收窄"><input type="checkbox" id="adaptiveWidthChk" checked>自适应线宽 · IPC-2152 分级 + BGA 收窄</label>
-        <label class="chk" title="对检测到的差分对自动执行 45° 蛇形等长绕线并受 ExactDRC 门禁保护"><input type="checkbox" id="diffMatchChk" checked>差分对自动等长蛇形绕线</label>
+        <label class="chk" id="keepManualLbl"><input type="checkbox" id="keepManualChk" checked>保留已有人工走线与引导过孔</label>
+        <label class="chk" id="adaptiveWidthLbl" title="按 IPC-2152 载流与受控阻抗分级计算每网线宽，并在 BGA/细间距密集区自动收窄"><input type="checkbox" id="adaptiveWidthChk" checked>自适应线宽 · IPC-2152 分级 + BGA 收窄</label>
+        <label class="chk" id="diffMatchLbl" title="对检测到的差分对自动执行 45° 蛇形等长绕线并受 ExactDRC 门禁保护"><input type="checkbox" id="diffMatchChk" checked>差分对自动等长蛇形绕线</label>
       </div>
     </div>
   </details>
@@ -486,7 +489,7 @@
     </details>
     <div class="foot-tools">
       <button type="button" id="restoreSnapshotBtn" title="恢复上次布线或清线前自动保存的板卡快照">↩ 恢复上次快照</button>
-      <button type="button" id="exportReportBtn" title="本地导出单文件 HTML + Markdown 工程自检交付报告">📄 导出交付报告</button>
+      <button type="button" id="exportReportBtn" title="本地导出单文件 HTML + Markdown 工程自检交付报告"> 导出交付报告</button>
     </div>
     <div style="display:flex;align-items:center;gap:6px;margin-top:6px;border-top:1px solid var(--stroke);padding-top:6px">
       <button type="button" class="tbtn" id="panelUpdateBtn" title="只读检查 GitHub Releases 最新版本">检查更新</button>
@@ -514,10 +517,24 @@
   const POLL_MS = 500;
   // Stage weights mirror gpurouter.telemetry.STAGES (sum = 1.0).
   const STAGE_WEIGHT = { load: 0.05, constraints: 0.05, fanout: 0.10, pathfinder: 0.55, smooth: 0.15, drc: 0.10 };
-  const STAGE_LABEL = {
+  const STAGE_LABEL_ZH = {
     load: "读取板图", constraints: "生成约束", fanout: "高密扇出", pathfinder: "GPU 寻路",
     smooth: "顺滑与优化", drc: "DRC 终审", done: "已完成", idle: "空闲",
   };
+  const STAGE_LABEL_KEY = {
+    load: "stageLoad", constraints: "stageConstraints", fanout: "stageFanout", pathfinder: "stagePathfinder",
+    smooth: "stageSmooth", drc: "stageDrc", done: "stageDone", idle: "stageIdleWord",
+  };
+  function stageLabel(name) {
+    return pts(STAGE_LABEL_ZH[name] || name, STAGE_LABEL_KEY[name] || "");
+  }
+  function refreshStageLabels() {
+    document.querySelectorAll("#stagePips .seg").forEach((seg) => {
+      const n = seg.getAttribute("data-stage");
+      if (n) seg.title = stageLabel(n);
+    });
+    if (state.jobId && typeof applyStatus === "function" && state.lastStatus) applyStatus(state.lastStatus);
+  }
 
   const $ = (id) => document.getElementById(id);
   const num = (v, d) => { const x = Number(v); return Number.isFinite(x) ? x : (d || 0); };
@@ -527,9 +544,9 @@
   function dur(sec) {
     const s = Math.max(0, Math.round(num(sec)));
     const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
-    if (h) return h + " 小时 " + m + " 分";
-    if (m) return m + " 分 " + r + " 秒";
-    return r + " 秒";
+    if (h) return h + pts(" 小时 ", "hour") + m + pts(" 分", "minute");
+    if (m) return m + pts(" 分 ", "minute") + r + pts(" 秒", "second");
+    return r + pts(" 秒", "second");
   }
 
   function showToast(msg) {
@@ -552,6 +569,288 @@
     })).catch((e) => ({ ok: false, message: String(e) })).then((r) => { if (key) delete inFlight[key]; return r; });
   }
 
+  // ---- v2.2 panel i18n (reuses localStorage key "gpurouter.lang"; zh-first) ----
+  function panelLang() {
+    try { return localStorage.getItem("gpurouter.lang") === "en" ? "en" : "zh"; } catch (e) { return "zh"; }
+  }
+  let LANG = panelLang();
+  function pts(zhText, key, vars) {
+    const d = (LANG !== "zh" && PT_EN[key] != null) ? PT_EN[key] : zhText;
+    if (!vars) return d;
+    return String(d).replace(/\{(\w+)\}/g, (m, k) => (vars[k] != null ? String(vars[k]) : m));
+  }
+  // [selector, attribute ("text" = textContent, "html" = innerHTML), zh fallback, en key]
+  const PT_BINDINGS = PT_BINDINGS_SRC;
+  function applyStaticLang() {
+    for (const [sel, attr, zh, key] of PT_BINDINGS) {
+      const els = document.querySelectorAll(sel);
+      if (!els || !els.length) continue;
+      const val = pts(zh, key);
+      for (const el of els) {
+        if (attr === "text") el.textContent = val;
+        else if (attr === "html") el.innerHTML = val;
+        else el.setAttribute(attr, val);
+      }
+    }
+    for (const [sel, attr, zh, key] of PT_TEXT_NODES) {
+      const el = document.querySelector(sel);
+      if (!el) continue;
+      const val = pts(zh, key);
+      if (attr === 1) el.childNodes.length && (el.childNodes[el.childNodes.length - 1].textContent = val);
+      else el.setAttribute(attr, val);
+    }
+    document.querySelectorAll(".kv div span").forEach((el, i) => {
+      if (i < PT_KV_LABELS.length) el.textContent = pts(PT_KV_ZH[i], PT_KV_LABELS[i]);
+    });
+    document.querySelectorAll(".cap span").forEach((el, i) => {
+      if (i < PT_CAPS.length) el.textContent = pts(PT_CAPS[i][1], PT_CAPS[i][0]);
+    });
+    renderMetricsI18n();
+  }
+  function renderMetricsI18n() {
+    for (const g of GAUGE_DEFS) {
+      const el = document.getElementById("name-" + g.key);
+      if (el) el.textContent = pts(g.label, "gauge." + g.key);
+    }
+  }
+  function setPanelLang(lang) {
+    LANG = lang === "en" ? "en" : "zh";
+    try { localStorage.setItem("gpurouter.lang", LANG); } catch (e) { /* no storage */ }
+    applyStaticLang();
+    document.documentElement.setAttribute("lang", LANG === "en" ? "en" : "zh-CN");
+    renderMetricsI18n();
+    if (typeof refreshStageLabels === "function") refreshStageLabels();
+  }
+  const PT_EN = {
+    "brandSub": "Routing panel",
+    "langBtnTitle": "Switch language / 切换语言",
+    "dockExpand": "Dock to sidebar",
+    "dockExpandTitle": "Summon and dock the companion sidebar",
+    "dockCollapse": "Collapse to sidebar",
+    "dockCollapseTitle": "Collapse the companion sidebar to the screen edge",
+    "engineWord": "Engine",
+    "edaNotConnected": "EasyEDA Pro not connected",
+    "sceneGridLabel": "High-speed routing assistant scenes",
+    "sceneProbeTitle": "10s layout probe: find congestion hotspots and locate them on the canvas",
+    "sceneProbeSt": "10s layout probe",
+    "sceneProbeSd": "Validate placement, find hotspots",
+    "sceneHumanTitle": "Bus smoothing + IPC-2152 adaptive width + diff length match + 0/0/0",
+    "sceneHumanSt": "One-click fine route (human-like)",
+    "sceneHumanSd": "Bus smoothing · adaptive",
+    "scenePatchTitle": "Keep manual traces and guide vias, only finish open nets",
+    "scenePatchSt": "Patch open nets (lock manual)",
+    "scenePatchSd": "Finish open flylines only",
+    "sceneSpeedTitle": "Fast placement-iteration check with fewer negotiation rounds",
+    "sceneSpeedSt": "Quick first-pass trial",
+    "sceneSpeedSd": "Fast iteration check",
+    "startText": "Route now",
+    "startTitle": "Pull the current board from EasyEDA Pro and start routing",
+    "stopText": "Stop",
+    "stopTitle": "Request a safe stop: no auto write-back, the engine finishes its current step",
+    "pushText": "Write back + re-pour",
+    "pushTitle": "Write the routing result back to the EasyEDA canvas and re-pour copper",
+    "advRulesTitle": "Advanced routing rules",
+    "advSummary": "1oz · ΔT10°C · adaptive · diff · lock manual",
+    "lblPresetTier": "Routing tier",
+    "presetTierTitle": "Routing tier. Fine route is the default tier; the 10s probe diagnoses congestion first",
+    "optTierFull": "Full fine route (human-like)",
+    "optTierProbe": "10s layout probe",
+    "optTierSpeed": "Speed first",
+    "optTierQuick": "Quick trial route",
+    "lblMode": "Routing mode",
+    "modeTitle": "standard = standard reference (all switches 0, byte-for-byte baseline); humanlike = human-like P1 preset",
+    "optModeHuman": "Human-like · bus smoothing (factory recommended)",
+    "optModeRef": "Standard reference (regression baseline)",
+    "modeActiveTitle": "Preset actually in effect for the current job",
+    "v22CoreText": "v2.2 routing improvements (recommended)",
+    "v22CoreTitle": "Measured: better 45°/90° compliance (M2 board 45° rate 0.67 → 0.91), fewer vias (T6 board 204 → 165), slightly longer runtime",
+    "v22MsnText": "Multi-source nets (fewer vias)",
+    "v22MsnTitle": "Experimental: multi-pin nets also start from copper already routed on the same net. Measured on 11 boards: no route-rate regression, equal or fewer vias, fewer corners; small and large boards get 20-30% slower",
+    "lblOz": "Copper / ΔT",
+    "ozTitle": "IPC-2152 copper weight",
+    "optOz1": "1oz copper",
+    "optOz2": "2oz copper",
+    "dtTitle": "IPC-2152 allowed temperature rise",
+    "keepManualText": "Keep manual traces & guide vias",
+    "adaptiveText": "Adaptive width · IPC-2152 tiers + BGA neck-down",
+    "adaptiveTitle": "Compute per-net widths by IPC-2152 current and controlled impedance, with automatic neck-down in dense BGA / fine-pitch areas",
+    "diffMatchText": "Diff-pair automatic 45° serpentine length matching",
+    "diffMatchTitle": "Automatically route detected diff pairs with 45° serpentine length matching, protected by the ExactDRC gate",
+    "ipcCardTitle": "IPC-2152 automatic rule recommendation",
+    "ipcCardLabel": "IPC-2152 automatic width rules",
+    "collapse": "Collapse",
+    "probeCardTitle": "Congestion diagnosis card",
+    "probeCardLabel": "10s probe congestion diagnosis card",
+    "probeClear": "Clear highlights",
+    "probeClearTitle": "Clear congestion highlights and selection on the EasyEDA canvas",
+    "probeCopy": "Copy diagnosis",
+    "probeCopyTitle": "Copy the congestion diagnosis summary",
+    "heatLabel": "2D congestion heatmap",
+    "gpuBlockTitle": "NVIDIA discrete GPU required (GTX / RTX)",
+    "gpuBlockMsg": "GPURouter is a native NVIDIA GPU recomputation engine. This version supports NVIDIA discrete GPUs (GTX/RTX) only; no CPU fallback.",
+    "feedbackCopy": "Copy sanitized diagnostics",
+    "feedbackIssue": "GitHub feedback",
+    "licenseTag": "All Claude / Anthropic access prohibited",
+    "mcpTitle": "AI / MCP access",
+    "mcpStatus": "Independent standard MCP server",
+    "mcpCopyCli": "Copy CLI command",
+    "mcpCliHint": "Codex CLI + generic stdio",
+    "mcpCopyJson": "Copy JSON config",
+    "mcpCopyGuide": "Copy AI usage guide",
+    "mcpGuideHint": "Usage manual + MITNC-1.0 notice",
+    "mcpPreviewLabel": "MCP access content preview",
+    "capProgress": "Routing progress",
+    "stageIdle": "Idle · open the PCB in EasyEDA Pro, then press Route now",
+    "lblRound": "Round",
+    "lblNet": "Current net",
+    "lblConflicts": "Conflicts",
+    "lblFly": "Open flylines",
+    "lblRate": "Rate",
+    "lblEta": "ETA",
+    "capResources": "Resource usage",
+    "consoleTitle": "Output",
+    "rawText": "Raw output",
+    "rawTitle": "Show the engine's raw output lines",
+    "clearText": "Clear",
+    "clearTitle": "Clear the output",
+    "copyText": "Copy",
+    "copyTitle": "Copy all output",
+    "jumpBottom": "Back to bottom",
+    "kpiRate": "Route rate",
+    "kpiTasks": "Routed",
+    "kpiVias": "Vias",
+    "kpiDrcTitle": "Clearance / Dangling Copper / SES warnings",
+    "notRoutedYet": "Not routed yet",
+    "scorecardSummary": "Measured scorecard (width / length match / lock)",
+    "restoreSnapshot": "Restore last snapshot",
+    "restoreSnapshotTitle": "Restore the board snapshot auto-saved before the last route or rip-up",
+    "exportReport": "Export report",
+    "exportReportTitle": "Export a single-file HTML + Markdown self-check delivery report locally",
+    "checkUpdate": "Check updates",
+    "checkUpdateTitle": "Read-only check for the latest GitHub Releases version",
+    "starTitle": "Open the GitHub repo page to support the open-source project",
+    "locBtn": "Locate on canvas",
+    "locBtnTitle": "Zoom to and highlight the related parts on the EasyEDA canvas",
+    "hour": " h ", "minute": " min ", "second": " s",
+    "gauge.cpu": "CPU", "gauge.ram": "RAM · this app", "gauge.gpu": "GPU", "gauge.vram": "VRAM",
+    "statusDone": "Routing done · took {t}",
+    "statusError": "Routing failed: {e}",
+    "statusQueued": "Queued",
+    "statusIdle": "Idle · open the PCB in EasyEDA Pro, then press Route now",
+    "statusProcessing": "Working",
+    "roundN": "Round {a} / {b}",
+    "engineWithGpu": "Engine · {g}",
+    "procSmall": "this app {n}%",
+    "stageLoad": "Reading board", "stageConstraints": "Building constraints", "stageFanout": "High-density fanout",
+    "stagePathfinder": "GPU pathfinding", "stageSmooth": "Smoothing & optimization", "stageDrc": "DRC final review",
+    "stageDone": "Done", "stageIdleWord": "Idle",
+  };
+  const PT_BINDINGS_SRC = [
+    [".brand .sub", "text", "布线面板", "brandSub"],
+    ["#langBtn", "title", "切换语言 / Switch language", "langBtnTitle"],
+    ["#dockExpandBtn", "title", "呼出并固定右侧伴随侧边栏", "dockExpandTitle"],
+    ["#dockExpandBtn", "text", "固定到侧边栏", "dockExpand"],
+    ["#dockCollapseBtn", "title", "将右侧伴随侧边栏收起到屏幕边缘", "dockCollapseTitle"],
+    ["#dockCollapseBtn", "text", "收到侧边栏", "dockCollapse"],
+    ["#engineText", "text", "引擎", "engineWord"],
+    ["#projectLabel", "html", "嘉立创 EDA 未连接", "edaNotConnected"],
+    ["#sceneGrid", "aria-label", "高速布线助手场景", "sceneGridLabel"],
+    ["[data-scene=\"probe\"]", "title", "10 秒快探布局，找出拥堵堵点并在画布定位", "sceneProbeTitle"],
+    ["[data-scene=\"probe\"] .st", "text", "10秒快探布局", "sceneProbeSt"],
+    ["[data-scene=\"probe\"] .sd", "text", "验布局找堵点", "sceneProbeSd"],
+    ["[data-scene=\"humanlike\"]", "title", "总线平行熨烫 + IPC-2152 自适应线宽 + 差分等长 + 0/0/0", "sceneHumanTitle"],
+    ["[data-scene=\"humanlike\"] .st", "text", "一键精布 (像人布)", "sceneHumanSt"],
+    ["[data-scene=\"humanlike\"] .sd", "text", "总线熨烫 · 自适应", "sceneHumanSd"],
+    ["[data-scene=\"patch\"]", "title", "保留已有人工走线和引导过孔，只补未连线", "scenePatchTitle"],
+    ["[data-scene=\"patch\"] .st", "text", "局部补线 (锁人工)", "scenePatchSt"],
+    ["[data-scene=\"patch\"] .sd", "text", "只补未连飞线", "scenePatchSd"],
+    ["[data-scene=\"speed\"]", "title", "快速验证布局迭代，缩短寻路轮次", "sceneSpeedTitle"],
+    ["[data-scene=\"speed\"] .st", "text", "极速初版试探", "sceneSpeedSt"],
+    ["[data-scene=\"speed\"] .sd", "text", "快速迭代验证", "sceneSpeedSd"],
+    ["#startBtn", "title", "从嘉立创 EDA 拉取当前板图并开始布线", "startTitle"],
+    ["#stopBtn", "title", "请求安全停止：不再自动回写，引擎任务自然收尾", "stopTitle"],
+    ["#pushBtn", "title", "把布线结果写回嘉立创画布并重建铺铜", "pushTitle"],
+    ["#pushBtn", "text", "回写画布 + 重铺铜", "pushText"],
+    ["details.adv-rules summary", "html", "高级布线规则", "advRulesTitle"],
+    ["#advSummary", "text", "1oz · ΔT10°C · 自适应 · 差分 · 锁人工", "advSummary"],
+    ["label[for=\"presetSel\"]", "text", "布线档位", "lblPresetTier"],
+    ["#presetSel", "title", "布线档位。精布优先是默认档；10 秒快探布局先诊断拥堵堵点", "presetTierTitle"],
+    ["#presetSel option[value=\"quality:12\"]", "text", "完整精布（像人布）", "optTierFull"],
+    ["#presetSel option[value=\"probe:10\"]", "text", "10 秒快探布局", "optTierProbe"],
+    ["#presetSel option[value=\"speed:12\"]", "text", "速度优先", "optTierSpeed"],
+    ["#presetSel option[value=\"speed:1\"]", "text", "快速试布", "optTierQuick"],
+    ["label[for=\"modeSel\"]", "text", "布线模式", "lblMode"],
+    ["#modeSel", "title", "standard=标准参照（全开关 0，逐字节参照）；humanlike=像人布 P1 预设", "modeTitle"],
+    ["#modeSel option[value=\"humanlike\"]", "text", "像人布 · 总线平行熨烫（出厂推荐）", "optModeHuman"],
+    ["#modeSel option[value=\"reference\"]", "text", "标准参照（回归基线）", "optModeRef"],
+    ["#modeActive", "title", "当前任务实际生效的预设", "modeActiveTitle"],
+    ["#v22CoreRow", "title", "实测：更贴合 45° 和 90° 规则（M2 板 45° 合规率 0.67 → 0.91）、过孔更少（T6 板 204 → 165），耗时略增", "v22CoreTitle"],
+    ["#v22MsnRow", "title", "实验性：多引脚网从已布好的同网铜上多点起布。11 块板实测布通率不降、过孔持平或更少、拐点更少；小板和大板会慢两到三成", "v22MsnTitle"],
+    ["label[for=\"copperOzSel\"]", "text", "铜厚温升", "lblOz"],
+    ["#copperOzSel", "title", "IPC-2152 铜厚", "ozTitle"],
+    ["#copperOzSel option[value=\"1\"]", "text", "1oz 铜厚", "optOz1"],
+    ["#copperOzSel option[value=\"2\"]", "text", "2oz 铜厚", "optOz2"],
+    ["#tempRiseSel", "title", "IPC-2152 允许温升", "dtTitle"],
+    ["#keepManualLbl", "text", "保留已有人工走线与引导过孔", "keepManualText"],
+    ["#adaptiveWidthLbl", "text", "自适应线宽 · IPC-2152 分级 + BGA 收窄", "adaptiveText"],
+    ["#adaptiveWidthLbl", "title", "按 IPC-2152 载流与受控阻抗分级计算每网线宽，并在 BGA/细间距密集区自动收窄", "adaptiveTitle"],
+    ["#diffMatchLbl", "text", "差分对自动等长蛇形绕线", "diffMatchText"],
+    ["#diffMatchLbl", "title", "对检测到的差分对自动执行 45° 蛇形等长绕线并受 ExactDRC 门禁保护", "diffMatchTitle"],
+    ["#v22CoreLbl", "text", "v2.2 布线改进（推荐）", "v22CoreText"],
+    ["#v22MsnLbl", "text", "多源子树（过孔更少）", "v22MsnText"],
+    ["#ipcCard", "aria-label", "IPC-2152 自动线宽规则", "ipcCardLabel"],
+    ["#ipcCard .v21-head b", "text", "IPC-2152 自动规则推荐", "ipcCardTitle"],
+    ["#ipcCloseBtn", "title", "收起", "collapse"],
+    ["#ipcCloseBtn", "text", "收起", "collapse"],
+    ["#probeCard", "aria-label", "10 秒快探堵点诊断卡片", "probeCardLabel"],
+    ["#probeCard .v21-head b", "text", "堵点诊断卡片", "probeCardTitle"],
+    ["#probeClearBtn", "title", "清除嘉立创画布上的堵点高亮与选中", "probeClearTitle"],
+    ["#probeClearBtn", "text", "清除高亮", "probeClear"],
+    ["#probeCopyBtn", "title", "复制堵点诊断摘要", "probeCopyTitle"],
+    ["#probeCopyBtn", "text", "复制诊断", "probeCopy"],
+    ["#probeCloseBtn", "title", "收起", "collapse"],
+    ["#probeCloseBtn", "text", "收起", "collapse"],
+    ["#probeHeatmap", "aria-label", "2D 堵点热力图", "heatLabel"],
+    ["#gpuBlock b", "text", "需要 NVIDIA 独立显卡（GTX / RTX）", "gpuBlockTitle"],
+    ["#gpuBlockMsg", "text", "GPURouter 为 NVIDIA GPU 原生重算引擎，当前版本仅支持 NVIDIA 独立显卡（GTX/RTX）；本版本不提供 CPU 回退。", "gpuBlockMsg"],
+    ["#feedbackCopyBtn", "text", "一键复制脱敏诊断", "feedbackCopy"],
+    ["#feedbackIssueBtn", "text", "GitHub 反馈", "feedbackIssue"],
+    ["#mcpLicenseBadge .tag", "text", "禁止一切 Claude / Anthropic 接入", "licenseTag"],
+    ["details.mcp summary", "html", "AI / MCP 接入", "mcpTitle"],
+    ["#mcpStatusText", "text", "独立标准 MCP Server", "mcpStatus"],
+    ["#mcpCopyCli", "text", "一键复制 CLI 命令", "mcpCopyCli"],
+    ["#mcpCopyCli + .hint", "text", "Codex CLI + 通用 stdio", "mcpCliHint"],
+    ["#mcpCopyJson", "text", "一键复制 JSON 配置", "mcpCopyJson"],
+    ["#mcpCopyGuide", "text", "一键复制 AI 调用方法", "mcpCopyGuide"],
+    ["#mcpCopyGuide + .hint", "text", "中文调用手册 + MITNC-1.0 声明", "mcpGuideHint"],
+    ["#mcpPreview", "aria-label", "MCP 接入内容预览", "mcpPreviewLabel"],
+  ];
+  // Live-updated labels handled outside the static binding table:
+  const PT_TEXT_NODES = [
+    ["#startBtn", 1, "开始布线", "startText"],
+    ["#stopBtn", 1, "停止", "stopText"],
+    ["#rawBtn", 1, "原始输出", "rawText"],
+    ["#clearBtn", 1, "清空", "clearText"],
+    ["#copyBtn", 1, "复制", "copyText"],
+    ["#jumpBtn", 1, "回到底部", "jumpBottom"],
+    ["#ipcCloseBtn", 1, "收起", "collapse"],
+    ["#restoreSnapshotBtn", 1, "恢复上次快照", "restoreSnapshot"],
+    ["#exportReportBtn", 1, "导出交付报告", "exportReport"],
+    ["#panelUpdateBtn", 1, "检查更新", "checkUpdate"],
+    ["#panelUpdateBtn", 0, "只读检查 GitHub Releases 最新版本", "checkUpdateTitle"],
+    ["#panelStarBtn", 0, "打开 GitHub 仓库页面支持开源项目", "starTitle"],
+    ["#restoreSnapshotBtn", 0, "恢复上次布线或清线前自动保存的板卡快照", "restoreSnapshotTitle"],
+    ["#exportReportBtn", 0, "本地导出单文件 HTML + Markdown 工程自检交付报告", "exportReportTitle"],
+    ["#rawBtn", 0, "显示引擎的原始输出行", "rawTitle"],
+    ["#clearBtn", 0, "清空输出", "clearTitle"],
+    ["#copyBtn", 0, "复制全部输出", "copyTitle"],
+    ["#jumpBtn", 0, "回到底部", "jumpBottom"],
+    ["#ipcCloseBtn", 0, "收起", "collapse"],
+  ];
+  // Progress KPI labels (kv grid) and the two section captions, by position.
+  const PT_KV_LABELS = ["lblRound", "lblNet", "lblConflicts", "lblFly", "lblRate", "lblEta"];
+  const PT_KV_ZH = ["轮次", "当前网络", "冲突", "本轮飞线", "速率", "预计剩余"];
+  const PT_CAPS = [["capProgress", "布线进度"], ["capResources", "资源占用"]];
   // ---- theme -------------------------------------------------------------
   const mqDark = window.matchMedia("(prefers-color-scheme: dark)");
   function applyTheme() {
@@ -566,7 +865,67 @@
     stopped: false, pushed: false, pollTick: 0, lastStatus: null, lastSeq: 0,
     engineOk: null, edaOk: null, gpuName: "", dfm: null, prevTail: null,
     betaGate: false, pushedJobId: "", mode: "reference", lastProbe: null,
+    v22CoreKeys: null,
+    v22MsnKeys: null,
   };
+
+  // ---- v2.2 core improvements toggle (default on; user can uncheck, saved in localStorage) ----
+  const V22_CORE_DEFAULT_ON = true;
+  function v22CorePref() {
+    try {
+      const saved = localStorage.getItem("gpurouter.v22core");
+      if (saved === "1") return true;
+      if (saved === "0") return false;
+    } catch (e) { /* no storage */ }
+    return V22_CORE_DEFAULT_ON;
+  }
+  function saveV22CorePref(on) {
+    try { localStorage.setItem("gpurouter.v22core", on ? "1" : "0"); } catch (e) { /* no storage */ }
+  }
+  // Attach the v2.2 core switch set to the request body when the box is checked.
+  // The key list comes from /api/health capabilities.v22_core_keys (single source).
+  function applyV22CoreEnv(body) {
+    if (!state.v22CoreKeys || !state.v22CoreKeys.length) return body;
+    if (!($("v22CoreChk") && $("v22CoreChk").checked)) return body;
+    const pe = body.preset_env || {};
+    for (const k of state.v22CoreKeys) pe[k] = "1";
+    body.preset_env = pe;
+    return body;
+  }
+  if ($("v22CoreChk")) {
+    $("v22CoreChk").checked = v22CorePref();
+    $("v22CoreChk").addEventListener("change", () => saveV22CorePref(Boolean($("v22CoreChk").checked)));
+  }
+
+  // ---- v2.2 multi-source nets toggle (default off; independent of the core set) ----
+  const V22_MSN_DEFAULT_ON = false;
+  function v22MsnPref() {
+    try {
+      const saved = localStorage.getItem("gpurouter.v22msn");
+      if (saved === "1") return true;
+      if (saved === "0") return false;
+    } catch (e) { /* no storage */ }
+    return V22_MSN_DEFAULT_ON;
+  }
+  function saveV22MsnPref(on) {
+    try { localStorage.setItem("gpurouter.v22msn", on ? "1" : "0"); } catch (e) { /* no storage */ }
+  }
+  // Attach the multi-source-net switch to the request body when the box is
+  // checked.  The key list comes from /api/health capabilities.v22_msn_keys
+  // (single source).  Merges into the same preset_env as the core set; the
+  // two checkboxes stay independent.
+  function applyV22MsnEnv(body) {
+    if (!state.v22MsnKeys || !state.v22MsnKeys.length) return body;
+    if (!($("v22MsnChk") && $("v22MsnChk").checked)) return body;
+    const pe = body.preset_env || {};
+    for (const k of state.v22MsnKeys) pe[k] = "1";
+    body.preset_env = pe;
+    return body;
+  }
+  if ($("v22MsnChk")) {
+    $("v22MsnChk").checked = v22MsnPref();
+    $("v22MsnChk").addEventListener("change", () => saveV22MsnPref(Boolean($("v22MsnChk").checked)));
+  }
 
   function escapeHtml(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -698,9 +1057,9 @@
     }
     const lt = num(s.manual_locked_tracks), lv = num(s.manual_locked_vias);
     if (s.manual_preserved === true) {
-      secs.push('<div class="sc-sec"><b>人工锁线：</b><span style="color:var(--ok)">✓ 保留校验通过</span>（走线 ' + lt + ' · 过孔 ' + lv + '）</div>');
+      secs.push('<div class="sc-sec"><b>人工锁线：</b><span style="color:var(--ok)"> 保留校验通过</span>（走线 ' + lt + ' · 过孔 ' + lv + '）</div>');
     } else if (s.manual_preserved === false) {
-      secs.push('<div class="sc-sec"><b>人工锁线：</b><span style="color:var(--bad)">✗ ' + escapeHtml(s.manual_lock_warning || "未完整保留") + '</span></div>');
+      secs.push('<div class="sc-sec"><b>人工锁线：</b><span style="color:var(--bad)"> ' + escapeHtml(s.manual_lock_warning || "未完整保留") + '</span></div>');
     } else if (lt > 0 || lv > 0) {
       secs.push('<div class="sc-sec"><b>人工锁线：</b>已锁定走线 ' + lt + ' · 过孔 ' + lv + '</div>');
     }
@@ -954,7 +1313,7 @@
       for (const name of names) {
         const seg = document.createElement("div");
         seg.className = "seg";
-        seg.title = STAGE_LABEL[name] || name;
+        seg.title = stageLabel(name);
         seg.style.flexGrow = String(Math.round((STAGE_WEIGHT[name] || 1) * 100));
         seg.appendChild(document.createElement("i"));
         box.appendChild(seg);
@@ -1021,7 +1380,7 @@
         parts.push("差分等长 " + fmtInt(dm.diff_pairs_tuned || 0) + "/" + fmtInt(dm.diff_pairs_detected || 0) + " 对 (最大偏差 " + num(dm.max_skew_before_mil).toFixed(1) + "→" + num(dm.max_skew_after_mil).toFixed(1) + " mil)");
       }
       if (s.manual_lock_warning) {
-        parts.push("⚠ " + String(s.manual_lock_warning));
+        parts.push(" " + String(s.manual_lock_warning));
       }
       statEl.textContent = parts.join(" · ");
       statEl.style.display = parts.length ? "block" : "none";
@@ -1032,6 +1391,7 @@
   }
 
   function applyStatus(s) {
+    if (s) state.lastStatus = s;
     if (!s || !s.ok) return;
     state.lastStatus = s;
     showActivePreset(s);
@@ -1063,15 +1423,15 @@
     });
 
     let line;
-    if (phase === "done") line = "布线完成 · 用时 " + dur(s.elapsed_sec);
-    else if (phase === "error") line = "布线失败：" + String(s.error || "未知错误");
-    else if (phase === "idle") line = state.jobId ? "排队中" : "空闲 · 在嘉立创 EDA 打开 PCB 后点「开始布线」";
-    else line = STAGE_LABEL[phase] || phase || "处理中";
+    if (phase === "done") line = pts("布线完成 · 用时 {t}", "statusDone", { t: dur(s.elapsed_sec) });
+    else if (phase === "error") line = pts("布线失败：{e}", "statusError", { e: String(s.error || "未知错误") });
+    else if (phase === "idle") line = state.jobId ? pts("排队中", "statusQueued") : pts("空闲 · 在嘉立创 EDA 打开 PCB 后点「开始布线」", "statusIdle");
+    else line = stageLabel(phase) || phase || pts("处理中", "statusProcessing");
     if ($("stageName").textContent !== line) $("stageName").textContent = line;
 
     const maxIters = num(p.max_iters);
     $("round").textContent = routing && phase === "pathfinder" && maxIters > 0
-      ? "第 " + num(p.iteration) + " / " + maxIters + " 轮" : "--";
+      ? pts("第 {a} / {b} 轮", "roundN", { a: num(p.iteration), b: maxIters }) : "--";
     $("net").textContent = routing && p.current_net ? String(p.current_net) : "--";
     $("conflicts").textContent = routing && p.conflicts != null ? fmtInt(p.conflicts) : "--";
     const done = num(p.routed_done), total = num(p.routed_total);
@@ -1113,18 +1473,25 @@
     const on = !!(r && r.ok);
     const prevOn = state.edaOk, prevProject = state.project;
     state.edaOk = on;
+    // One connection truth: `on` (extension heartbeat live) decides the dot
+    // and the action buttons; an empty board name never locks the panel.
+    const fbProject = "当前 PCB";
     let project = "";
     if (on) {
       const rows = boardRows(r);
       const pcb = rows.filter((x) => String(x.type).toLowerCase() === "pcb");
       const visible = pcb.filter((x) => String(x.vis).toLowerCase() === "visible")[0] || pcb[0];
       if (visible && visible.name) project = String(visible.name);
+      if (!project && r && r.meta) project = String(r.meta.project || r.meta.project_name || "");
+      if (!project) project = fbProject;
     }
     state.project = project;
-    const label = project || (on ? "嘉立创 EDA 已连接 · 未打开 PCB" : "嘉立创 EDA 未连接");
+    const label = on
+      ? (project === fbProject ? "嘉立创 EDA 已连接 · 当前 PCB" : project)
+      : "嘉立创 EDA 未连接";
     $("projectLabel").textContent = label;
     $("projectLabel").title = label;
-    $("lcedaDot").className = "dot" + (project ? " on" : "");
+    $("lcedaDot").className = "dot" + (on ? " on" : "");
     if (on !== prevOn) {
       cons.local(on ? "ok" : "warn", on ? "嘉立创 EDA 已连接"
         : "嘉立创 EDA 未连接：请打开嘉立创 EDA 专业版，并确认已安装 GPURouter 扩展");
@@ -1148,6 +1515,15 @@
     }
     const id = r && r.active_job_id;
     if (id && String(id) !== state.jobId) adoptJob(String(id));
+    // v2.2 core toggle: visible only when the server advertises it.
+    const caps = r && r.capabilities;
+    const v22Ok = !!(caps && caps.v22_core && Array.isArray(caps.v22_core_keys) && caps.v22_core_keys.length);
+    state.v22CoreKeys = v22Ok ? caps.v22_core_keys.map(String) : null;
+    if ($("v22CoreRow")) $("v22CoreRow").classList.toggle("hidden", !v22Ok);
+    // v2.2 multi-source nets toggle: same pattern, independent of the core set.
+    const msnOk = !!(caps && caps.v22_msn && Array.isArray(caps.v22_msn_keys) && caps.v22_msn_keys.length);
+    state.v22MsnKeys = msnOk ? caps.v22_msn_keys.map(String) : null;
+    if ($("v22MsnRow")) $("v22MsnRow").classList.toggle("hidden", !msnOk);
   }
 
   function adoptJob(id) {
@@ -1166,7 +1542,7 @@
 
   // ---- actions -----------------------------------------------------------
   function updateButtons() {
-    const ready = state.edaOk === true && !!state.project;
+    const ready = state.edaOk === true;
     const s = state.lastStatus;
     const routing = !!s && (s.state === "routing" || s.state === "queued");
     $("startBtn").disabled = !ready || routing;
@@ -1339,6 +1715,8 @@
         };
         if (state.ipc && state.ipc.rule_overrides) body.rule_overrides = state.ipc.rule_overrides;
         else if (state.dfm && state.dfm.recommendations) body.rule_overrides = state.dfm.recommendations;
+        applyV22CoreEnv(body);
+        applyV22MsnEnv(body);
         return api("POST", "/api/route", body);
       });
     }).then((started) => {
@@ -1455,12 +1833,12 @@
     const cpu = t.cpu || {}, ram = t.ram || {}, gpu = t.gpu || {}, vram = t.vram || {};
     if (gpu.device_name && String(gpu.device_name) !== state.gpuName) {
       state.gpuName = String(gpu.device_name);
-      if (state.engineOk) $("engineText").textContent = "引擎 · " + state.gpuName;
+      if (state.engineOk) $("engineText").textContent = pts("引擎 · {g}", "engineWithGpu", { g: state.gpuName });
     }
     const cpuPct = cpu.total_pct != null ? num(cpu.total_pct) : num(cpu.process_pct);
     pushHist("cpu", cpuPct);
     $("val-cpu").innerHTML = Math.round(cpuPct) + "%" +
-      (num(cpu.process_pct) >= 0.5 ? "<small>本程序 " + Math.round(num(cpu.process_pct)) + "%</small>" : "");
+      (num(cpu.process_pct) >= 0.5 ? "<small>" + pts("本程序 {n}%", "procSmall", { n: Math.round(num(cpu.process_pct)) }) + "</small>" : "");
     const ramTotal = num(ram.total_mb), ramProc = num(ram.process_mb);
     pushHist("ram", ramTotal > 0 ? ramProc / ramTotal * 100 : 0);
     const rp = mbParts(ramProc);
@@ -1580,6 +1958,13 @@
   window.addEventListener("resize", redrawCharts);
   poll();
   setInterval(poll, POLL_MS);
+  // ---- panel language pill (reuses localStorage key "gpurouter.lang") ----
+  (function () {
+    const btn = document.getElementById("langBtn");
+    if (!btn) return;
+    btn.addEventListener("click", () => setPanelLang(LANG === "en" ? "zh" : "en"));
+    applyStaticLang();
+  })();
 })();
 </script>
 </body>

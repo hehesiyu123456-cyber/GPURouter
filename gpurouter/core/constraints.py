@@ -14,7 +14,7 @@ import os
 import json
 import math
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Dict, List, Optional, Tuple
 
 from .ir import BoardIR, LayerSpec
@@ -51,6 +51,52 @@ ROLE_PRIORITY = {
     "diff_pair": 90,
     "clock": 92,
 }
+
+
+def _fine_pitch_escape_board(board: Any) -> bool:
+    """True when same-layer pad pitch leaves no room for skeleton-width channels.
+
+    A board is escape-constrained when at least two distinct real pads on the
+    same copper layer sit closer than ``2 * (track_width_default + clearance)``
+    centre-to-centre (the width of one track plus its clearance), with at least
+    2 close neighbours around one pad so isolated differential pairs are not
+    mistaken for BGA escape corridors.  This is a geometry-only,
+    board-name-agnostic predicate used by
+    :meth:`ConstraintsSet.apply_ipc_widths` to protect fine-pitch escape
+    corridors (e.g. T6's 25.6 mil pitch) from IPC tier promotion.  Boards with
+    wide pad spacing keep the legacy behaviour unchanged.
+    """
+    try:
+        pads = list(getattr(board, "pads", ()) or ())
+        min_dist = float(getattr(board.rules, "track_width_default", 10.0)) + \
+            float(getattr(board.rules, "clearance_track_track", 6.0))
+        pitch_limit = 2.0 * max(1.0, min_dist)
+        # A single isolated close pair (e.g. a 20 mil differential pair on the
+        # v21 synthetic test board) is a legal diff pair, not a BGA escape
+        # corridor; require >= 2 close neighbours for at least one pad.
+        dense_cluster = 3  # including the anchor pad itself
+        by_layer: Dict[Any, List[Any]] = {}
+        for p in pads:
+            layers = getattr(p, "layers", (0,)) or (0,)
+            for li in layers:
+                by_layer.setdefault(li, []).append(p)
+        for group in by_layer.values():
+            if len(group) < 2:
+                continue
+            coords = [(float(getattr(p, "x", 0.0)), float(getattr(p, "y", 0.0))) for p in group]
+            for i, (x1, y1) in enumerate(coords):
+                cluster = 1
+                for j, (x2, y2) in enumerate(coords):
+                    if j == i:
+                        continue
+                    d = math.hypot(x2 - x1, y2 - y1)
+                    if 1e-6 < d < pitch_limit:
+                        cluster += 1
+                if cluster >= dense_cluster:
+                    return True
+    except (TypeError, ValueError, AttributeError):
+        return False
+    return False
 
 
 def normalize_role(role: str) -> str:
@@ -496,8 +542,18 @@ class ConstraintsSet:
         per_net_widths_mil: Optional[Dict[str, float]] = None,
         max_safe_width: float = 65.0,
         width_relax: Optional[Dict[str, float]] = None,
+        auto_widen_power: Optional[bool] = None,
+        auto_widen_signal: Optional[bool] = None,
     ) -> Dict[str, object]:
         """Populate per-net IPC-2152 trace widths into ``self.per_net`` & ``self.net_width_mil``.
+
+        v2.2 Wave 3: ``auto_widen_power`` / ``auto_widen_signal`` (both
+        ``None`` by default) split the IPC widening by net role -- power-like
+        nets (``is_power_like(nc.role)``) are widened only when the former is
+        True, every other net only when the latter is True.  ``None`` on both
+        keeps the unfiltered v2.1 behaviour; explicit
+        ``per_net_widths_mil`` entries are customer instructions and are never
+        filtered.
 
         Safe clamping keeps every target width inside ``[track_width_min, max_safe_width]``
         while preserving tighter customer ``min_width_mil`` floors and keeping
@@ -506,6 +562,16 @@ class ConstraintsSet:
         ``width_relax`` (Wave 6 opt-in) carries per-net target width ceilings in
         mil produced by the adaptive IPC relaxation loop; it never lowers a
         customer ``min_width_mil`` floor or the board's manufacturing minimum.
+
+        v2.3 P0 escape-channel split: on fine-pitch boards (detected solely
+        from same-layer pad geometry), nominal-width signal nets are kept out
+        of ``net_width_mil`` — the routing-time true width that activates
+        tier-width obstacle masks and overrides fine-pitch neck widths in
+        ``pathfinder``.  They retain their 5.8 mil escape width instead of
+        being promoted to the 10 mil skeleton, while IPC-widened power rails
+        and explicit customer ``per_net_widths_mil`` entries keep their full
+        width.  On T6 this restores the 132/132 escape-channel completion
+        (was 128/132) while preserving ``auto_widen_power=True``.
         """
         from ..rules.ipc_width import compute_electrical_rules, extract_widened_nets_sample
 
@@ -546,8 +612,20 @@ class ConstraintsSet:
             if math.isfinite(num) and num > 0.0:
                 relax_cap[k] = num
 
+        # v2.3 P0 escape-channel split: detect fine-pitch escape corridors from
+        # the board's own geometry (minimum non-zero pad-centre spacing on the
+        # same copper layer < 2 * (track_width_default + clearance)).  Pure CPU
+        # and inert on boards with normal pad pitch.  On dense boards such as
+        # T6 (25.6 mil pitch) nominal-width signal nets are kept out of
+        # ``net_width_mil`` so they retain their fine-pitch 5.8 mil escape
+        # width instead of being promoted to the 10 mil routing skeleton.
+        _dense_escape = _fine_pitch_escape_board(board)
         applied_widths: Dict[str, float] = {}
         updated_nets = 0
+        # v2.2 Wave 3 role split: active only when at least one switch is set,
+        # so the default (both None) loop stays byte-for-byte identical.
+        _split_active = (auto_widen_power is not None) or (auto_widen_signal is not None)
+        _split_skipped = 0
         for net_name in sorted(set(self.per_net.keys()) | set(net_rules.keys()) | set(explicit_map.keys())):
             if not net_name:
                 continue
@@ -559,6 +637,12 @@ class ConstraintsSet:
             raw_w = explicit_map.get(net_name)
             if raw_w is None:
                 raw_w = rule.get("width_mil")
+                if _split_active and raw_w is not None:
+                    _allow = (auto_widen_power is True) if is_power_like(nc.role) \
+                        else (auto_widen_signal is True)
+                    if not _allow:
+                        _split_skipped += 1
+                        continue
             if raw_w is None or float(raw_w) <= 0.0:
                 continue
             floor = max(lo, float(nc.min_width_mil or 0.0))
@@ -577,13 +661,29 @@ class ConstraintsSet:
                     nc.repel_distance_mil = nc.crosstalk_3w_mil
             if abs(w_clamped - prev_w) >= 0.01:
                 updated_nets += 1
-            # Wave 6 adaptive relaxation caps the routing-time true width as
-            # well as the electrical target: on fine-pitch boards the true
-            # width (``net_width_mil``) is what blocks escape channels.
-            applied_widths[net_name] = round(min(w_clamped, max(floor, effective_hi)), 2)
+            # v2.3 P0 escape-channel split (routing-time true width):
+            # ``net_width_mil`` drives tier-width obstacle dilation and
+            # overrides fine-pitch neck widths in pathfinder.  On dense boards
+            # writing nominal-width signal nets into it promoted them to the
+            # 10 mil skeleton and, together with 12–34 mil power rails,
+            # consumed the 25.6 mil escape channels on T6 (132/132 -> 128/132).
+            # Leave unwidened signal nets out of ``net_width_mil`` on dense
+            # boards so they keep their 5.8 mil escape width, while explicit
+            # customer widths and widened nets keep their full routing width.
+            _nominal = max(lo, float(board.rules.track_width_default))
+            if not (_dense_escape and net_name not in explicit_map
+                    and w_clamped <= _nominal + 0.01):
+                applied_widths[net_name] = round(min(w_clamped, max(floor, effective_hi)), 2)
 
         self.net_width_mil = applied_widths
         tier_counts = {k: int((v or {}).get("count", 0)) for k, v in (ipc.get("tiers") or {}).items()}
+        _split_report: Dict[str, object] = {}
+        if _split_active:
+            _split_report = {
+                "auto_widen_power": bool(auto_widen_power),
+                "auto_widen_signal": bool(auto_widen_signal),
+                "role_skipped_nets": _split_skipped,
+            }
         tier_widths = {k: float((v or {}).get("width_mil", 0.0)) for k, v in (ipc.get("tiers") or {}).items()}
         widened_sample = extract_widened_nets_sample(net_rules, applied_widths, limit=8)
         return {
@@ -600,8 +700,10 @@ class ConstraintsSet:
             "widened_nets_sample": widened_sample,
             "neckdown_count": 0,
             "neckdown_segments": 0,
+            "fine_pitch_escape_split": bool(_dense_escape),
             "hdi_preserved": bool(ipc.get("hdi_preserved", False)),
             "summary_zh": str(ipc.get("summary_zh", "")),
+            **_split_report,
         }
 
     def nets_with_role(self, role: str) -> List[str]:
@@ -640,3 +742,194 @@ class ConstraintsSet:
                     out.append((name, other, dist))
         return out
 
+
+    # ------------------------------------------------------------------
+    # v2.2 rule-manager visual mapping (open framework surface; the closed
+    # engine modules are never touched - everything below compiles into the
+    # public `ConstraintsSet` / `BoardIR` contracts the engine already reads).
+    # ------------------------------------------------------------------
+
+    def apply_rule_manager_overrides(self, board: BoardIR, overrides: Dict[str, object]) -> Dict[str, object]:
+        """Apply one structured rule-manager payload to this constraint set.
+
+        Accepted keys (all optional; unknown keys are reported, never applied):
+          ``disabled_layers``    : [int, ...] - strong wrong-way penalty on the
+              layer (soft disable through the public ``layer_prefs`` contract);
+          ``layer_directions``   : {layer_index_or_name: 'H'|'V'|'ANY'};
+          ``net_widths_mil``     : {net: mil};
+          ``net_skip``           : [net, ...] - net removed from
+              ``board.nets`` so neither the router schedules it nor the DRC
+              referee expects it (pads stay as clearance obstacles);
+          ``diff_pairs_override``: [[net_p, net_n], ...].
+
+        Returns a JSON-ready summary dict; an empty payload changes nothing.
+        """
+        summary: Dict[str, object] = {
+            "disabled_layers": [], "layer_directions": {}, "net_widths_mil": {},
+            "net_skip": [], "diff_pairs_override": [], "warnings": [],
+        }
+        if not isinstance(overrides, dict) or not overrides:
+            return summary
+
+        def _resolve_net(name: str) -> Optional[str]:
+            if name in self.per_net or name in board.nets:
+                return name
+            low = str(name).strip().lower()
+            for known in board.nets:
+                if known.lower() == low:
+                    return known
+            return None
+
+        def _resolve_layer(key: object) -> Optional[int]:
+            try:
+                idx = int(key)  # type: ignore[arg-type]
+                if 0 <= idx < board.num_layers:
+                    return idx
+            except (TypeError, ValueError):
+                pass
+            spec = board.layer_by_name(str(key))
+            return spec.index if spec is not None else None
+
+        raw_disabled = overrides.get("disabled_layers")
+        if raw_disabled is not None:
+            if not isinstance(raw_disabled, list):
+                summary["warnings"].append("disabled_layers 必须是层号数组")  # type: ignore[union-attr]
+            else:
+                for key in raw_disabled:
+                    idx = _resolve_layer(key)
+                    if idx is None:
+                        summary["warnings"].append(f"disabled_layers：未知层 {key!r}")  # type: ignore[union-attr]
+                        continue
+                    lp = self.layer_prefs.get(idx) or LayerPreference(layer=idx)
+                    self.layer_prefs[idx] = replace(lp, wrong_way_penalty=100.0)
+                    summary["disabled_layers"].append(idx)  # type: ignore[union-attr]
+
+        raw_dirs = overrides.get("layer_directions")
+        if raw_dirs is not None:
+            if not isinstance(raw_dirs, dict):
+                summary["warnings"].append("layer_directions 必须是 {层: 方向} 对象")  # type: ignore[union-attr]
+            else:
+                for key, direction in raw_dirs.items():
+                    idx = _resolve_layer(key)
+                    want = str(direction).strip().upper()
+                    if idx is None or want not in ("H", "V", "ANY"):
+                        summary["warnings"].append(f"layer_directions：非法项 {key!r}={direction!r}")  # type: ignore[union-attr]
+                        continue
+                    lp = self.layer_prefs.get(idx) or LayerPreference(layer=idx)
+                    self.layer_prefs[idx] = replace(lp, direction=want)
+                    summary["layer_directions"][str(idx)] = want  # type: ignore[union-attr]
+
+        raw_widths = overrides.get("net_widths_mil")
+        if raw_widths is not None:
+            if not isinstance(raw_widths, dict):
+                summary["warnings"].append("net_widths_mil 必须是 {网络: mil} 对象")  # type: ignore[union-attr]
+            else:
+                for net, width in raw_widths.items():
+                    resolved = _resolve_net(str(net))
+                    try:
+                        mil = float(width)  # type: ignore[arg-type]
+                    except (TypeError, ValueError):
+                        mil = 0.0
+                    if resolved is None or not (mil > 0.0):
+                        summary["warnings"].append(f"net_widths_mil：非法项 {net!r}={width!r}")  # type: ignore[union-attr]
+                        continue
+                    self.net_width_mil[resolved] = mil
+                    nc = self.per_net.get(resolved)
+                    if nc is not None:
+                        nc.target_width_mil = mil
+                    summary["net_widths_mil"][resolved] = mil  # type: ignore[union-attr]
+
+        raw_skip = overrides.get("net_skip")
+        if raw_skip is not None:
+            if not isinstance(raw_skip, list):
+                summary["warnings"].append("net_skip 必须是网络名数组")  # type: ignore[union-attr]
+            else:
+                for net in raw_skip:
+                    resolved = _resolve_net(str(net))
+                    if resolved is None:
+                        summary["warnings"].append(f"net_skip：未知网络 {net!r}")  # type: ignore[union-attr]
+                        continue
+                    board.nets.pop(resolved, None)  # router & DRC referee both key on routable nets
+                    summary["net_skip"].append(resolved)  # type: ignore[union-attr]
+
+        raw_pairs = overrides.get("diff_pairs_override")
+        if raw_pairs is not None:
+            if not isinstance(raw_pairs, list):
+                summary["warnings"].append("diff_pairs_override 必须是 [[P, N], ...] 数组")  # type: ignore[union-attr]
+            else:
+                for pair in raw_pairs:
+                    if (not isinstance(pair, (list, tuple)) or len(pair) != 2
+                            or not all(isinstance(x, str) for x in pair)):
+                        summary["warnings"].append(f"diff_pairs_override：非法项 {pair!r}")  # type: ignore[union-attr]
+                        continue
+                    pa, pb = (_resolve_net(pair[0]), _resolve_net(pair[1]))
+                    if pa is None or pb is None or pa == pb:
+                        summary["warnings"].append(f"diff_pairs_override：未知网络 {pair!r}")  # type: ignore[union-attr]
+                        continue
+                    for a, b in ((pa, pb), (pb, pa)):
+                        nc = self.per_net.get(a)
+                        if nc is None:
+                            nc = NetConstraint(net=a, min_width_mil=board.rules.track_width_min)
+                            self.per_net[a] = nc
+                        nc.role = "diff_pair"
+                        nc.diff_partner = b
+                        nc.priority = max(nc.priority, 90)
+                        nc.max_skew_mil = max(nc.max_skew_mil, 5.0)
+                    summary["diff_pairs_override"].append([pa, pb])  # type: ignore[union-attr]
+
+        unknown = sorted(set(overrides) - {
+            "disabled_layers", "layer_directions", "net_widths_mil", "net_skip", "diff_pairs_override"})
+        if unknown:
+            summary["warnings"].append("未知键已忽略：" + ", ".join(unknown))  # type: ignore[union-attr]
+        return summary
+
+
+def build_rules_preview(board: BoardIR, constraints: Optional[ConstraintsSet] = None) -> Dict[str, object]:
+    """Summarize a loaded board for `GET /api/board/rules_preview`.
+
+    Pure read-only projection of the public contracts (layers / nets /
+    inferred diff pairs); no engine or closed module involved.
+    """
+    cs = constraints or ConstraintsSet.from_board_defaults(board)
+    net_upper_map = {n.upper(): n for n in board.nets if n}
+    seen_pairs: set = set()
+    diff_pairs: List[List[str]] = []
+    for net in sorted(board.routable_nets()):
+        nc = cs.per_net.get(net)
+        partner = getattr(nc, "diff_partner", "") or infer_diff_partner(net, net_upper_map)
+        if not partner or partner not in board.nets:
+            continue
+        key = tuple(sorted((net, partner)))
+        if key in seen_pairs:
+            continue
+        seen_pairs.add(key)
+        diff_pairs.append([net, partner])
+    layers = [
+        {
+            "index": spec.index,
+            "name": spec.name,
+            "kind": spec.kind,
+            "direction": (cs.layer_prefs.get(spec.index).direction if cs.layer_prefs.get(spec.index) else "ANY"),
+            "soft_disabled": bool(cs.layer_prefs.get(spec.index)
+                                  and cs.layer_prefs.get(spec.index).wrong_way_penalty >= 100.0),
+        }
+        for spec in board.layers
+    ]
+    nets = []
+    for net in sorted(board.routable_nets()):
+        nc = cs.per_net.get(net)
+        nets.append({
+            "net": net,
+            "role": getattr(nc, "role", "signal") if nc else "signal",
+            "pads": len(board.routable_nets().get(net, [])),
+            "target_width_mil": float(getattr(nc, "target_width_mil", 0.0) or 0.0),
+            "explicit_width_mil": float(cs.net_width_mil.get(net, 0.0) or 0.0),
+        })
+    return {
+        "board_name": board.name,
+        "num_layers": board.num_layers,
+        "size_mm": [round(board.width_mil * 0.0254, 2), round(board.height_mil * 0.0254, 2)],
+        "layers": layers,
+        "nets": nets,
+        "diff_pairs": diff_pairs,
+    }

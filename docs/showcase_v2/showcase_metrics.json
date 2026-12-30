@@ -1,0 +1,173 @@
+{
+  "M4": {
+    "reference": {
+      "preset": "reference",
+      "wall_sec": 886.23,
+      "completion_pct": 85.31,
+      "routed_tasks": 494,
+      "total_tasks": 753,
+      "exact_drc": {
+        "clearance": 0,
+        "dangling": 0,
+        "ses_warnings": 0
+      },
+      "bus_iron": null
+    },
+    "humanlike": {
+      "preset": "humanlike",
+      "wall_sec": 1108.38,
+      "completion_pct": 85.71,
+      "routed_tasks": 501,
+      "total_tasks": 753,
+      "exact_drc": {
+        "clearance": 0,
+        "dangling": 0,
+        "ses_warnings": 0
+      },
+      "bus_iron": {
+        "enabled": true,
+        "applied": true,
+        "reverted": false,
+        "reason": "no legal alignment candidate",
+        "groups_scanned": 62,
+        "clusters_found": 1,
+        "chains_straightened": 39,
+        "vertices_removed": 220,
+        "segments_shifted": 2,
+        "redundant_removed": 203,
+        "nets_changed": 33,
+        "drc_calls": 4,
+        "drc_before": {
+          "clearance": 0,
+          "dangling": 6,
+          "unconnected": 967,
+          "connection": 973
+        },
+        "drc_after": {
+          "clearance": 0,
+          "dangling": 6,
+          "unconnected": 967,
+          "connection": 973
+        },
+        "elapsed_sec": 79.541
+      }
+    },
+    "reference_ses": "M4_reference.ses",
+    "humanlike_ses": "M4_humanlike.ses",
+    "dump": "E:\\AI\\GPU启发式布线软件\\01-核心引擎源码_gpurouter\\benchmarks\\data\\m4_taishan_rk3566_board.json"
+  },
+  "M1": {
+    "reference": {
+      "preset": "reference",
+      "wall_sec": 58.74,
+      "completion_pct": 80.15,
+      "routed_tasks": 108,
+      "total_tasks": 160,
+      "exact_drc": {
+        "clearance": 0,
+        "dangling": 0,
+        "ses_warnings": 0
+      },
+      "bus_iron": null
+    },
+    "humanlike": {
+      "preset": "humanlike",
+      "wall_sec": 76.76,
+      "completion_pct": 80.92,
+      "routed_tasks": 110,
+      "total_tasks": 160,
+      "exact_drc": {
+        "clearance": 0,
+        "dangling": 0,
+        "ses_warnings": 0
+      },
+      "bus_iron": {
+        "enabled": true,
+        "applied": true,
+        "reverted": false,
+        "reason": "no legal alignment candidate",
+        "groups_scanned": 45,
+        "clusters_found": 1,
+        "chains_straightened": 19,
+        "vertices_removed": 1,
+        "segments_shifted": 0,
+        "redundant_removed": 20,
+        "nets_changed": 16,
+        "drc_calls": 4,
+        "drc_before": {
+          "clearance": 0,
+          "dangling": 17,
+          "unconnected": 159,
+          "connection": 176
+        },
+        "drc_after": {
+          "clearance": 0,
+          "dangling": 5,
+          "unconnected": 159,
+          "connection": 164
+        },
+        "elapsed_sec": 3.35
+      }
+    },
+    "reference_ses": "M1_reference.ses",
+    "humanlike_ses": "M1_humanlike.ses",
+    "dump": "E:\\AI\\GPU启发式布线软件\\01-核心引擎源码_gpurouter\\benchmarks\\data\\m1_taishan_palm_board.json"
+  },
+  "M10": {
+    "reference": {
+      "preset": "reference",
+      "wall_sec": 143.82,
+      "completion_pct": 99.64,
+      "routed_tasks": 549,
+      "total_tasks": 551,
+      "exact_drc": {
+        "clearance": 0,
+        "dangling": 0,
+        "ses_warnings": 0
+      },
+      "bus_iron": null
+    },
+    "humanlike": {
+      "preset": "humanlike",
+      "wall_sec": 164.89,
+      "completion_pct": 100.0,
+      "routed_tasks": 551,
+      "total_tasks": 551,
+      "exact_drc": {
+        "clearance": 0,
+        "dangling": 0,
+        "ses_warnings": 0
+      },
+      "bus_iron": {
+        "enabled": true,
+        "applied": true,
+        "reverted": false,
+        "reason": "no legal alignment candidate",
+        "groups_scanned": 63,
+        "clusters_found": 0,
+        "chains_straightened": 29,
+        "vertices_removed": 1,
+        "segments_shifted": 0,
+        "redundant_removed": 123,
+        "nets_changed": 11,
+        "drc_calls": 4,
+        "drc_before": {
+          "clearance": 0,
+          "dangling": 0,
+          "unconnected": 0,
+          "connection": 0
+        },
+        "drc_after": {
+          "clearance": 0,
+          "dangling": 0,
+          "unconnected": 0,
+          "connection": 0
+        },
+        "elapsed_sec": 11.173
+      }
+    },
+    "reference_ses": "M10_reference.ses",
+    "humanlike_ses": "M10_humanlike.ses",
+    "dump": "E:\\AI\\桌面媒体\\功放\\.easyeda\\artifacts\\20261103-142814-pcb_dsn-91037d76.dsn"
+  }
+}

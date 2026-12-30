@@ -171,7 +171,7 @@ def test_eext_and_sidebar_wire_locate_bottleneck() -> None:
     with zipfile.ZipFile(eext) as zf:
         assert zf.testzip() is None
         manifest = json.loads(zf.read("extension.json").decode("utf-8"))
-        assert manifest["version"] == "2.1.0-beta"
+        assert manifest["version"] == "2.2.0"
         assert manifest["repository"]["url"] == "https://github.com/hehesiyu123456-cyber/GPURouter"
         js = zf.read("dist/index.js").decode("utf-8")
         assert 'locate_bottleneck' in js
@@ -180,6 +180,6 @@ def test_eext_and_sidebar_wire_locate_bottleneck() -> None:
         assert 'doSelectPrimitives' in js
         assert 'GPURouter 堵点定位:' in js
         assert '127.0.0.1:8765' in js
-        for forbidden in ("\u7130\u5149\u621f", "Flame" + " " + "Halberd", "flame" + "halberd"):
+        for forbidden in ("焰光戟", "Flame Halberd", "flamehalberd"):
             assert forbidden.lower() not in js.lower()
             assert forbidden.lower() not in json.dumps(manifest, ensure_ascii=False).lower()

@@ -270,6 +270,11 @@ class ProgressTracker:
         self._round_t0 = time.monotonic()
         self._round_done = 0
         self._done_stages: Dict[str, float] = {}
+        # PathFinder ETA model state: one entry per COMPLETED round.
+        self._round_secs: List[float] = []
+        self._round_conflicts: List[int] = []
+        self._round_totals: List[int] = []
+        self._stage_pct_hw = 0.0
 
     # -- stage control --------------------------------------------------
     def start_stage(self, name: str, message: str = "") -> None:
@@ -310,11 +315,18 @@ class ProgressTracker:
     # -- PathFinder round progress -------------------------------------
     def start_round(self, iteration: int, max_iters: int, total_tasks: int) -> None:
         with self._lock:
+            now = time.monotonic()
+            # Record the duration of the round that just finished (if any) so
+            # the ETA model below can use the real per-round cost instead of
+            # assuming every round re-routes the whole board.
+            if self._snap.iteration > 0 and self._round_t0 > 0.0:
+                self._round_secs.append(max(0.0, now - self._round_t0))
+                self._round_conflicts.append(int(self._snap.conflicts or 0))
             self._snap.iteration = iteration
             self._snap.max_iters = max_iters
             self._snap.routed_total = total_tasks
             self._snap.routed_done = 0
-            self._round_t0 = time.monotonic()
+            self._round_t0 = now
             self._round_done = 0
             self._recompute_locked()
             self._emit_locked(force=True)
@@ -370,8 +382,46 @@ class ProgressTracker:
                 left = max(0, self._snap.routed_total - self._snap.routed_done)
                 per_round = left / self._snap.throughput_per_sec
                 rounds_left = max(0, self._snap.max_iters - self._snap.iteration)
-                self._snap.eta_sec = per_round + rounds_left * (
-                    self._snap.routed_total / max(1e-6, self._snap.throughput_per_sec))
+                # v2.2 perf L1: the old model assumed every remaining round
+                # re-routes the WHOLE board
+                # (`rounds_left * routed_total / throughput`), which
+                # over-reported the remaining time by 4-6x on big boards:
+                # PathFinder only re-routes the conflicted nets from round 2
+                # on, conflict counts decay, and the loop stops early on
+                # stagnation. Use the observed per-round wall-clock and the
+                # observed conflict decay instead.
+                eta_sec: Optional[float] = None
+                if self._round_secs:
+                    last_sec = self._round_secs[-1]
+                    c_last = (self._round_conflicts[-1]
+                              if self._round_conflicts else int(self._snap.conflicts or 0))
+                    if c_last <= 0:
+                        eta_sec = per_round
+                    else:
+                        # Geometric decay ratio of the conflict count between
+                        # the two most recent completed rounds.
+                        ratio = 0.7
+                        if len(self._round_conflicts) >= 2 and self._round_conflicts[-2] > 0:
+                            ratio = min(0.95, max(0.05, c_last / float(self._round_conflicts[-2])))
+                        est = 0.0
+                        cc = float(c_last)
+                        for _ in range(rounds_left):
+                            if cc <= 0.5:
+                                break
+                            est += last_sec
+                            cc *= ratio
+                        eta_sec = per_round + est
+                else:
+                    # Round 1: no completed round to measure yet. Charge the
+                    # rest of this round at the observed intra-round rate.
+                    # The remaining rounds only re-route the conflicted nets:
+                    # measured M1/M4 trajectories start near 45% of the task
+                    # count and decay ~0.7 per round, so their total cost is
+                    # about one more full round -- NOT `rounds_left` full
+                    # rounds (that is what made the old ETA 4-6x too high).
+                    round1_est = self._snap.routed_total / max(1e-6, self._snap.throughput_per_sec)
+                    eta_sec = per_round + (round1_est if rounds_left >= 1 else 0.0)
+                self._snap.eta_sec = eta_sec
 
     def _emit_locked(self, force: bool = False) -> None:
         if self._on_change is None:

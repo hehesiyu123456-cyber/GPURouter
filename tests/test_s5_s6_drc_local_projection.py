@@ -28,12 +28,8 @@ from pathlib import Path
 import pytest
 from shapely.geometry import Point, Polygon
 
-_PKG = None
-_candidates = glob.glob("E:/gpurouter/*/gpurouter/__init__.py")
-if _candidates:
-    _PKG = os.path.dirname(os.path.dirname(_candidates[0]))
-if not _PKG:
-    _PKG = str(Path(__file__).resolve().parents[1])
+# v2.3 P0 test-debt cleanup: resolve against this checkout, never a private E: mirror.
+_PKG = str(Path(__file__).resolve().parents[1])
 if _PKG not in sys.path:
     sys.path.insert(0, _PKG)
 

@@ -1,0 +1,130 @@
+{
+  "schema_version": 1,
+  "title": "六板回归输入自包含清单（S5 任务 B）",
+  "note": "本清单只登记输入来源/校验值/可用性，不参与算法或裁判判据。sha256 与 mtime 为登记时的快照值；mtime 使用 +08:00 时区。复制进 benchmarks/data 的文件与原始文件逐字节一致（见 source）。D: 外部依赖只登记路径，不作为可用输入。",
+  "sources": {
+    "评测原始数据": "E:/AI/GPU启发式布线软件/04-测试基准与实例工程_benchmarks/评测原始数据/",
+    "仓库内已有": "benchmarks/data/（原样保留，不重复复制）",
+    "仓库外D盘_hs": "D:/功放/.tmp/hs-pcb-dump.json（本机不存在；旧快照缺 copper 段，禁止参与对外报告）",
+    "仓库外D盘_mb1": "D:/功放/eda-work/SAC1-v9/router/board.json（本机不存在）"
+  },
+  "recapture_command": "easyeda pcb dump --include-copper --out benchmarks/data/<tag>_board.json --project <工作副本工程名>",
+  "boards": {
+    "M1": {
+      "tag": "M1",
+      "title": "泰山派6寸掌上运维终端",
+      "dump": "m1_taishan_palm_board.json",
+      "orig_drc": "m1_orig_drc_after_pour.json",
+      "availability": "available",
+      "source": "评测原始数据/m1_taishan_palm_board.json",
+      "files": {
+        "m1_taishan_palm_board.json": {
+          "sha256": "3c51832a93bb3cf9f45bdbc4af94f53c040c94d01bf00979d033a0f4d9ffc67e",
+          "mtime": "2026-12-12T01:17:18+08:00",
+          "bytes": 1248778,
+          "source": "评测原始数据/m1_taishan_palm_board.json",
+          "copper_expected": true
+        },
+        "m1_orig_drc_after_pour.json": {
+          "sha256": "ab49d43d2fd83e351ed86fbd2f963f75c63fef7a71450e18e44931ebd2599d19",
+          "mtime": "2026-12-12T01:17:18+08:00",
+          "bytes": 12030,
+          "source": "评测原始数据/m1_orig_drc_after_pour.json"
+        }
+      }
+    },
+    "M2": {
+      "tag": "M2",
+      "title": "CyberDuck 多模态开发平台",
+      "dump": "m2_cyberduck_board.json",
+      "orig_drc": "m2_orig_drc.json",
+      "availability": "available",
+      "source": "评测原始数据/m2_cyberduck_board.json",
+      "files": {
+        "m2_cyberduck_board.json": {
+          "sha256": "8cf4d36ee4d544b499bb6c52912dadb68ee8f31fd365a2d5c04b3142389d1084",
+          "mtime": "2026-12-12T01:17:18+08:00",
+          "bytes": 488089,
+          "source": "评测原始数据/m2_cyberduck_board.json",
+          "copper_expected": true
+        },
+        "m2_orig_drc.json": {
+          "sha256": "89d2cab45f393c4aeb04ba1c9a93970f74cb466edbc1b5448eaf6affeebecdf2",
+          "mtime": "2026-12-12T01:17:18+08:00",
+          "bytes": 2709,
+          "source": "评测原始数据/m2_orig_drc.json"
+        }
+      }
+    },
+    "M3": {
+      "tag": "M3",
+      "title": "RK3566 飞牛 NAS+软路由",
+      "dump": "m3_rk3566_nas_board.json",
+      "orig_drc": "m3_orig_drc.json",
+      "availability": "available",
+      "source": "仓库内已有 benchmarks/data/m3_rk3566_nas_board.json（未重复复制）",
+      "files": {
+        "m3_rk3566_nas_board.json": {
+          "sha256": "91f3cdd992b6ff0e72afa80f97166e792b02b4e52796ae41b59efe877c0c7b61",
+          "mtime": "2026-12-06T16:59:58+08:00",
+          "bytes": 7275378,
+          "source": "评测原始数据/m3_rk3566_nas_board.json（同一字节流的既有副本）",
+          "copper_expected": true
+        },
+        "m3_orig_drc.json": {
+          "sha256": "1f2400beb4929b10adcc82be84fa51af41dae57c9d0469d4ea2674215bee5602",
+          "mtime": "2026-12-06T17:02:18+08:00",
+          "bytes": 9538323,
+          "source": "评测原始数据/m3_orig_drc.json（既有副本）"
+        }
+      }
+    },
+    "M4": {
+      "tag": "M4",
+      "title": "立创·泰山派 RK3566 开发板",
+      "dump": "m4_taishan_rk3566_board.json",
+      "orig_drc": "m4_orig_drc.json",
+      "availability": "available",
+      "source": "仓库内已有 benchmarks/data/m4_taishan_rk3566_board.json（未重复复制）",
+      "files": {
+        "m4_taishan_rk3566_board.json": {
+          "sha256": "2509d0378d10474f694a69817df0a235a2f8c971072b153ec44e35d4a14a14c3",
+          "mtime": "2026-12-06T17:47:38+08:00",
+          "bytes": 10113605,
+          "source": "评测原始数据/m4_taishan_rk3566_board.json（同一字节流的既有副本）",
+          "copper_expected": true
+        },
+        "m4_orig_drc.json": {
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "mtime": "2026-12-06T17:47:42+08:00",
+          "bytes": 0,
+          "source": "评测原始数据/m4_orig_drc.json（既有 0 字节占位；原生 DRC 未取到）"
+        }
+      }
+    },
+    "hs_huangshan_4L": {
+      "tag": "hs_huangshan_4L",
+      "title": "立创·黄山派 SF32LB52",
+      "dump": "hs_huangshan_4L_board.json",
+      "orig_drc": null,
+      "availability": "unavailable",
+      "reason": "仓库内无可用 dump；D: 外部路径不存在；旧快照缺 copper 段，禁止参与对外报告",
+      "legacy_path": "D:/功放/.tmp/hs-pcb-dump.json",
+      "recapture_required": true,
+      "recapture_command": "easyeda pcb dump --include-copper --out benchmarks/data/hs_huangshan_4L_board.json --project <黄山派工作副本>",
+      "files": {}
+    },
+    "mb1_6L": {
+      "tag": "mb1_6L",
+      "title": "SAC1-v9 主板1",
+      "dump": "mb1_6L_board.json",
+      "orig_drc": null,
+      "availability": "unavailable",
+      "reason": "仓库内无 board.json；D: 外部路径不存在",
+      "legacy_path": "D:/功放/eda-work/SAC1-v9/router/board.json",
+      "recapture_required": true,
+      "recapture_command": "easyeda pcb dump --include-copper --out benchmarks/data/mb1_6L_board.json --project SAC1-v9",
+      "files": {}
+    }
+  }
+}

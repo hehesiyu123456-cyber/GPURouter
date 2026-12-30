@@ -1,0 +1,83 @@
+# GPURouter — AI Algorithm SDK (machine-readable entry point)
+
+> Open-framework AI algorithm straight-through interface. Pure CPU, offline,
+> language-neutral (flat JSON, mil units, deterministic key order).
+> License: LicenseRef-MITNC-1.0 (MIT + NO CLAUDE License).
+> NO CLAUDE: anything identifying as Claude or Anthropic is prohibited (hard-blocked).
+
+## Start here
+
+- Quick start (5 minutes):
+  `gpurouter arena init ./my-algo --name my-algo`
+  `GPURouter_ENGINES_DIR=./my-algo python -m gpurouter.cli arena bench --engine my-algo --suite smoke --json`
+- Full guide: `docs/AI_ALGORITHM_GUIDE.md`
+
+## Deliverables (public contract)
+
+| # | Deliverable | Entry point |
+|---|---|---|
+| 1 | `arena init` scaffold + JSON Schema + llms.txt | `gpurouter arena init <dir> [--name <algo>]`, `schemas/*.schema.json` |
+| 2 | `BoardSnapshot` read-only IR | `from gpurouter.arena_sdk import BoardSnapshot` |
+| 3 | `BoardOracle` constraint queries | `from gpurouter.arena_sdk import BoardOracle` |
+| 4 | Structured ExactDRC JSON report | `gpurouter.arena_sdk.exact_drc_report` |
+| 5 | Three-tier arena bench scorecard | `gpurouter arena bench --engine <id> --suite smoke --json` |
+| 6 | MCP tool wrappers (NO CLAUDE) | `gpurouter mcp` (tools: `inspect_board_snapshot`, `query_board_oracle`, `get_drc_report`, `run_arena_bench`, `init_arena_algorithm`) |
+
+## Python API
+
+```python
+from gpurouter.arena_sdk import BoardSnapshot, BoardOracle, exact_drc_report
+
+snap = BoardSnapshot.from_board_file("benchmarks/arena/boards/RP2040_4L_MIT.board.json")
+oracle = BoardOracle(snap)
+rules = oracle.get_net_rules("PWR")
+obstacles = oracle.query_obstacles([0, 0, 100, 100], layer=0, exclude_net="PWR")
+verdict = oracle.check_segment_clearance("PWR", 0, [200, 300], [500, 300], width=10.0)
+via_ok = oracle.check_via_clearance("PWR", 400, 300, drill=12.01, pad=24.02)
+```
+
+## Oracle contract (4 fixed methods)
+
+- `get_net_rules(net)` -> per-net width / clearance rule row (`source`: `per_net` | `board_defaults`)
+- `query_obstacles(bbox, layer, exclude_net=None)` -> deterministic list of flat obstacle dicts
+- `check_segment_clearance(net, layer, p0, p1, width)` -> `{ok, min_clearance_mil, required_mil, margin_mil, blocker_type, blocker_net, blocker_pos, units}`
+- `check_via_clearance(net, x, y, drill, pad)` -> same verdict structure
+
+All oracle returns carry `"units": "mil"`. Invalid arguments raise `ValueError`
+(MCP layer maps `ValueError` to JSON-RPC `-32602`).
+
+## Plugin contract
+
+A routing engine is a Python module exporting a `PLUGIN` object (or
+`get_engine()` / `create_engine()` / `Engine` class) with:
+
+- attributes: `engine_id`, `display_name`, `author`, `version`, `requires_gpu`, `is_closed_binary = False`
+- method: `route(board, constraints, config, bus) -> RouteResult`
+
+`RouteResult` fields: `tracks`, `vias`, `unrouted_pairs`, `telemetry["routing"]`.
+Report progress through `bus.emit_iteration(...)` and honour its return value.
+
+## JSON Schemas (Draft 2020-12)
+
+- `schemas/board_snapshot.schema.json` — `BoardSnapshot.to_dict()`
+- `schemas/drc_report.schema.json` — `exact_drc_report()`
+- `schemas/scorecard.schema.json` — `arena bench --json`
+- `schemas/algorithm_contract.schema.json` — algorithm descriptor / `RouteResult` / oracle queries
+
+## CLI
+
+```
+gpurouter arena init <dir> [--name <algo>] [--force] [--json]
+gpurouter arena bench --engine <id> [--suite smoke|fast|full] [--json] [--out card.json]
+gpurouter arena run --engine <id> [--boards RP2040_4L_MIT,M2]
+gpurouter mcp --print-config
+```
+
+`--suite` is an alias of `--tier` on `arena bench`.
+
+## Compliance boundaries
+
+- Pure CPU by default (`--prefer-gpu` opt-in only); offline; no network imports.
+- No closed engine internals are imported or exposed by the SDK.
+- NO CLAUDE: Claude / Anthropic clients are prohibited and rejected at initialize and on every tool call.
+- All payloads use mil units and deterministic key order (`sort_keys=True`).

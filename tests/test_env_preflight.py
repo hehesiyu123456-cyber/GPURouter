@@ -25,12 +25,8 @@ from typing import Any, Dict, List, Optional, Tuple
 import pytest
 
 # --- ASCII-junction bootstrap（与 tests/test_native_drc_refresh.py 一致）------
-_PKG = None
-_candidates = glob.glob("E:/gpurouter/*/gpurouter/__init__.py")
-if _candidates:
-    _PKG = os.path.dirname(os.path.dirname(_candidates[0]))
-if not _PKG:
-    _PKG = str(Path(__file__).resolve().parents[1])
+# v2.3 P0 test-debt cleanup: resolve against this checkout, never a private E: mirror.
+_PKG = str(Path(__file__).resolve().parents[1])
 if _PKG not in sys.path:
     sys.path.insert(0, _PKG)
 
@@ -215,7 +211,7 @@ class SelectiveProbe(FakeProbe):
 
 def test_eext_check_is_independent_of_d_drive(monkeypatch: pytest.MonkeyPatch) -> None:
     """A repo-relative eext must be OK even when D: is MISSING."""
-    eext = r"E:\gpurouter\01-核心引擎源码_gpurouter\extension\lceda-plugin\dist\x.eext"
+    eext = str(Path(_PKG) / "extension" / "lceda-plugin" / "dist" / "x.eext")
     monkeypatch.setattr(env_preflight, "D_EEXT", eext)
     probe = SelectiveProbe(d_drive=False, eext_file=eext)
     checks = env_preflight.run_checks(probe)
@@ -234,7 +230,7 @@ def test_eext_check_reports_missing_archive_without_d_drive(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A missing repo-relative eext is MISSING on its own, not because of D:."""
-    eext = r"E:\gpurouter\01-核心引擎源码_gpurouter\extension\lceda-plugin\dist\gone.eext"
+    eext = str(Path(_PKG) / "extension" / "lceda-plugin" / "dist" / "gone.eext")
     monkeypatch.setattr(env_preflight, "D_EEXT", eext)
     probe = SelectiveProbe(d_drive=False, eext_file=r"Z:\never")
     checks = env_preflight.run_checks(probe)

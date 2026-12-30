@@ -292,16 +292,11 @@ def build_jit_environment(base: Optional[Dict[str, str]] = None) -> Dict[str, st
     merged: Dict[str, str] = dict(os.environ)
     merged.update({str(k): str(v) for k, v in env.items() if v is not None})
     exe = str(sys.executable)
-    _sp_candidates = (
-        os.path.join(sys.prefix, "Lib" if os.name == "nt" else "lib", "site-packages"),
-        os.path.join(os.path.dirname(exe), "Lib" if os.name == "nt" else "lib", "site-packages"),
-        os.path.join(
-            os.path.dirname(os.path.dirname(exe)) if os.name == "nt" else os.path.dirname(exe),
-            "Lib" if os.name == "nt" else "lib",
-            "site-packages",
-        ),
+    site_packages = os.path.join(
+        os.path.dirname(os.path.dirname(exe)) if os.name == "nt" else os.path.dirname(exe),
+        "Lib" if os.name == "nt" else "lib",
+        "site-packages",
     )
-    site_packages = next((p for p in _sp_candidates if os.path.isdir(p)), _sp_candidates[0])
     dirs = prepare_ascii_jit_dirs(merged)
     root = dirs["root"] if dirs else None
     if dirs:

@@ -172,7 +172,7 @@ def _cli_argv_prefix() -> List[str]:
     ``shell=True`` — because ``CreateProcess`` cannot exec them directly.
 
     Returns:
-        The argv prefix, e.g. ``["<user>/.local/bin/easyeda.exe"]``.
+        The argv prefix, e.g. ``["C:/Users/1/.local/bin/easyeda.exe"]``.
     """
     override = str(os.environ.get(ENV_CLI_OVERRIDE, "") or "").strip()
     exe = override or (shutil.which(CLI_NAME) or CLI_NAME)
@@ -868,7 +868,7 @@ def _persist_drc_raw(project: str, stdout: str) -> Optional[str]:
 
 
 def rip_up(project: str, keep_locked: bool = True, timeout: float = 600.0,
-           nets: Optional[Sequence[str]] = None) -> dict:
+           nets: Optional[Sequence[str]] = None, keep_vias: bool = False) -> dict:
     """Delete routed tracks and vias so the board can be re-routed.
 
     The CLI always preserves the board outline and locked primitives (see
@@ -882,6 +882,12 @@ def rip_up(project: str, keep_locked: bool = True, timeout: float = 600.0,
         timeout: Seconds to wait for the rip-up round-trip.
         nets: Optional net names to scope the rip-up (``--net`` per name).
             Omitted/empty means all routed nets, preserving prior behaviour.
+        keep_vias: When true, only tracks should be deleted and every via
+            kept.  The ``easyeda pcb rip-up`` CLI has no such flag, so this
+            fallback path reports ``keep_vias_applied: false`` instead of
+            silently clearing vias; the plugin-bridge / extension path is the
+            one that really keeps vias.  With the default false the reply
+            keeps its exact previous shape (no extra keys).
 
     Returns:
         ``{"ok": bool, "stdout": str}`` plus ``error`` on failure.
@@ -896,7 +902,7 @@ def rip_up(project: str, keep_locked: bool = True, timeout: float = 600.0,
     args.extend(_project_args(project))
 
     run = _run(args, timeout=timeout)
-    return {
+    report = {
         "ok": bool(run["ok"]),
         "stdout": run.get("stdout", ""),
         "stderr": _tail(run.get("stderr", "")),
@@ -905,3 +911,12 @@ def rip_up(project: str, keep_locked: bool = True, timeout: float = 600.0,
         "nets": [str(n) for n in (nets or ())],
         "elapsed_sec": run.get("elapsed_sec"),
     }
+    if keep_vias:
+        report["keep_vias"] = True
+        # Honest limitation: the CLI cannot scope the deletion to tracks.
+        report["keep_vias_applied"] = False
+        report["keep_vias_note"] = (
+            "CLI 兜底路径（easyeda pcb rip-up）不支持保留过孔；"
+            "本次清线走线和过孔都会被清除。连接嘉立创 EDA 扩展后再用"
+            "「清线保留过孔」才能真正只删走线。")
+    return report

@@ -1,7 +1,7 @@
 """S6-6 configurable artifact paths + LCEDA source-shell self-check.
 
 The packaged ``.eext`` and the S6 E2E evidence log used to live at hard-coded
-machine-specific paths.  On a machine without that drive every consumer either
+``D:\\AI\\...`` paths.  On a machine without that drive every consumer either
 crashed with a bare :class:`FileNotFoundError` or silently wrote nowhere.
 This module centralises the resolution order and never falls back to a
 hard-coded absolute path:

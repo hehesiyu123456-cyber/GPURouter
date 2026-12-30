@@ -15,7 +15,6 @@ from __future__ import annotations
 import collections
 import json
 import math
-import os
 import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
@@ -27,9 +26,6 @@ from ..core.ir import BoardIR, RouteResult
 from ..core.license_guard import DevUnrestrictedPolicy, LicensePolicy
 from ..core.plugin_bus import PluginBus
 from ..dfm_rules import apply_dfm_safe
-from ..engine.fanout import plan_board_fanout
-from ..engine.pathfinder import run_pathfinder_routing
-from ..engine.plane_aware import plan_plane_access
 from ..gpu.context import ComputeContext
 
 
@@ -419,14 +415,21 @@ def run_fast_probe(
 
     x0, y0, _, _ = board.bounds
     ox, oy = math.floor(x0), math.floor(y0)
-    _prev_probe_fanout = os.environ.get("GPUROUTER_FAST_PROBE_FANOUT")
-    if _prev_probe_fanout is None:
-        os.environ["GPUROUTER_FAST_PROBE_FANOUT"] = "1"
+    # The probe wraps the real PathFinder pipeline, which lives in the closed
+    # default engine (`gpurouter.engine`) - an optional attachment.  Import it
+    # lazily so `import gpurouter.diagnostics` works in a pure open-source
+    # checkout; the probe itself needs the closed engine and says so clearly.
     try:
-        fanout = plan_board_fanout(board, cs, ox, oy, eff_pitch)
-    finally:
-        if _prev_probe_fanout is None:
-            os.environ.pop("GPUROUTER_FAST_PROBE_FANOUT", None)
+        from ..engine.fanout import plan_board_fanout
+        from ..engine.pathfinder import run_pathfinder_routing
+        from ..engine.plane_aware import plan_plane_access
+    except ImportError as exc:  # pure open-source checkout
+        raise RuntimeError(
+            "快速探测（fast probe）需要闭源默认引擎 gpurouter/engine：本检出未安装。"
+            "完整默认引擎请安装 GPURouter-v*.Setup.exe，或下载 Release 附件 "
+            "gpurouter-default-engine-cp312-win_amd64.zip 并解压到 gpurouter/ 目录。"
+        ) from exc
+    fanout = plan_board_fanout(board, cs, ox, oy, eff_pitch)
     plane_report = plan_plane_access(board, cs, fanout)
 
     ctx = ComputeContext(prefer_gpu=prefer_gpu)

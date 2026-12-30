@@ -105,7 +105,8 @@ class TrackSeg:
 import os as _os
 from functools import lru_cache as _lru_cache
 
-_CPP_GEOM_CACHE = _os.environ.get("GPUROUTER_CPP_GEOM_CACHE", "0") == "1"
+# v2.3 §4.1: id()-keyed geometry cache retired (non-deterministic).
+_CPP_GEOM_CACHE = False
 
 
 @_lru_cache(maxsize=16384)

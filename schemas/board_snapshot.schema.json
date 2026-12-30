@@ -1,0 +1,275 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "gpurouter://schemas/board_snapshot.schema.json",
+  "title": "GPURouter BoardSnapshot (gpurouter.board_snapshot/1)",
+  "description": "Machine-readable contract for BoardSnapshot.to_dict()/to_json(): immutable read-only board IR for external routing algorithms. All coordinates, lengths and areas are in mil; origin bottom-left, Y axis up. Deterministic key order (sort_keys=True); from_dict() rebuilds an equal snapshot.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema", "units", "name", "source_path", "source_format", "num_layers",
+    "width_mil", "height_mil", "bbox", "outline_rings", "layers", "rules",
+    "pads", "tracks", "vias", "keepouts", "pours", "nets", "net_rules",
+    "diff_pairs", "ratsnest", "summary"
+  ],
+  "properties": {
+    "schema": {"const": "gpurouter.board_snapshot/1"},
+    "units": {"const": "mil"},
+    "name": {"type": "string"},
+    "source_path": {"type": "string"},
+    "source_format": {"type": "string"},
+    "num_layers": {"type": "integer", "minimum": 1, "maximum": 32},
+    "width_mil": {"type": "number", "minimum": 0},
+    "height_mil": {"type": "number", "minimum": 0},
+    "bbox": {"$ref": "#/$defs/bbox"},
+    "outline_rings": {"$ref": "#/$defs/rings"},
+    "layers": {"type": "array", "items": {"$ref": "#/$defs/layer"}},
+    "rules": {"$ref": "#/$defs/rules"},
+    "pads": {"type": "array", "items": {"$ref": "#/$defs/pad"}},
+    "tracks": {"type": "array", "items": {"$ref": "#/$defs/track"}},
+    "vias": {"type": "array", "items": {"$ref": "#/$defs/via"}},
+    "keepouts": {"type": "array", "items": {"$ref": "#/$defs/keepout"}},
+    "pours": {"type": "array", "items": {"$ref": "#/$defs/pour"}},
+    "nets": {
+      "type": "object",
+      "description": "net name -> sorted pad ids",
+      "additionalProperties": {"type": "array", "items": {"type": "integer"}}
+    },
+    "net_rules": {"type": "array", "items": {"$ref": "#/$defs/net_rule"}},
+    "diff_pairs": {
+      "type": "array",
+      "items": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "string"}}
+    },
+    "ratsnest": {"type": "array", "items": {"$ref": "#/$defs/flight_line"}},
+    "summary": {"$ref": "#/$defs/summary"}
+  },
+  "$defs": {
+    "bbox": {
+      "type": "array",
+      "minItems": 4,
+      "maxItems": 4,
+      "items": {"type": "number"}
+    },
+    "point": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {"type": "number"}
+    },
+    "ring": {"type": "array", "items": {"$ref": "#/$defs/point"}},
+    "polygon": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/ring"}},
+    "rings": {
+      "type": "array",
+      "description": "list of polygons; each polygon is a list of rings (ring 0 exterior, rest holes); exact vertex coordinates",
+      "items": {"$ref": "#/$defs/polygon"}
+    },
+    "layer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["index", "name", "easyeda_id", "kind", "copper_oz",
+                   "dielectric_mil", "er", "thickness_mil", "direction"],
+      "properties": {
+        "index": {"type": "integer", "minimum": 0},
+        "name": {"type": "string"},
+        "easyeda_id": {"type": "integer"},
+        "kind": {"type": "string"},
+        "copper_oz": {"type": "number"},
+        "dielectric_mil": {"type": "number"},
+        "er": {"type": "number"},
+        "thickness_mil": {"type": "number"},
+        "direction": {"type": "string", "enum": ["H", "V", "ANY"]}
+      }
+    },
+    "rules": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "clearance_pad_track", "clearance_track_track", "clearance_via_track",
+        "clearance_via_via", "clearance_hole_track", "clearance_hole_hole",
+        "clearance_keepout", "clearance_copper_edge", "track_width_default",
+        "track_width_min", "power_width_default", "via_diameter_default",
+        "via_drill_default", "via_padstack_default"
+      ],
+      "properties": {
+        "clearance_pad_track": {"type": "number"},
+        "clearance_track_track": {"type": "number"},
+        "clearance_via_track": {"type": "number"},
+        "clearance_via_via": {"type": "number"},
+        "clearance_hole_track": {"type": "number"},
+        "clearance_hole_hole": {"type": "number"},
+        "clearance_keepout": {"type": "number"},
+        "clearance_copper_edge": {"type": "number"},
+        "track_width_default": {"type": "number"},
+        "track_width_min": {"type": "number"},
+        "power_width_default": {"type": "number"},
+        "via_diameter_default": {"type": "number"},
+        "via_drill_default": {"type": "number"},
+        "via_padstack_default": {"type": "string"}
+      }
+    },
+    "pad": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pad_id", "ref", "component", "pin_number", "net", "x", "y",
+                   "layers", "bbox", "width_mil", "height_mil", "drill_diameter",
+                   "rotation_deg", "padstack_name", "is_smd", "is_through_hole",
+                   "shape_rings"],
+      "properties": {
+        "pad_id": {"type": "integer"},
+        "ref": {"type": "string"},
+        "component": {"type": "string"},
+        "pin_number": {"type": "string"},
+        "net": {"type": "string"},
+        "x": {"type": "number"},
+        "y": {"type": "number"},
+        "layers": {"type": "array", "items": {"type": "integer"}},
+        "bbox": {"$ref": "#/$defs/bbox"},
+        "width_mil": {"type": "number"},
+        "height_mil": {"type": "number"},
+        "drill_diameter": {"type": "number"},
+        "rotation_deg": {"type": "number"},
+        "padstack_name": {"type": "string"},
+        "is_smd": {"type": "boolean"},
+        "is_through_hole": {"type": "boolean"},
+        "shape_rings": {"$ref": "#/$defs/rings"}
+      }
+    },
+    "track": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["net", "layer", "pts", "width_mil", "locked", "source_tag", "length_mil"],
+      "properties": {
+        "net": {"type": "string"},
+        "layer": {"type": "integer", "minimum": 0},
+        "pts": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/point"}},
+        "width_mil": {"type": "number"},
+        "locked": {"type": "boolean"},
+        "source_tag": {"type": "string"},
+        "length_mil": {"type": "number"}
+      }
+    },
+    "via": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["net", "x", "y", "diameter_mil", "drill_mil", "start_layer",
+                   "end_layer", "padstack", "locked", "source_tag"],
+      "properties": {
+        "net": {"type": "string"},
+        "x": {"type": "number"},
+        "y": {"type": "number"},
+        "diameter_mil": {"type": "number"},
+        "drill_mil": {"type": "number"},
+        "start_layer": {"type": "integer"},
+        "end_layer": {"type": "integer"},
+        "padstack": {"type": "string"},
+        "locked": {"type": "boolean"},
+        "source_tag": {"type": "string"}
+      }
+    },
+    "keepout": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["layers", "net", "kind", "clearance_override", "bbox", "shape_rings"],
+      "properties": {
+        "layers": {"type": "array", "items": {"type": "integer"}},
+        "net": {"type": "string"},
+        "kind": {"type": "string", "enum": ["all", "wire", "via", "hole"]},
+        "clearance_override": {"type": ["number", "null"]},
+        "bbox": {"$ref": "#/$defs/bbox"},
+        "shape_rings": {"$ref": "#/$defs/rings"}
+      }
+    },
+    "pour": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["net", "layer", "bbox", "area_mil2", "coverage_ratio", "shape_rings"],
+      "properties": {
+        "net": {"type": "string"},
+        "layer": {"type": "integer"},
+        "bbox": {"$ref": "#/$defs/bbox"},
+        "area_mil2": {"type": "number"},
+        "coverage_ratio": {"type": "number"},
+        "shape_rings": {"$ref": "#/$defs/rings"}
+      }
+    },
+    "net_rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "net", "role", "priority", "min_width_mil", "target_width_mil",
+        "neck_width_mil", "max_neck_length_mil", "clearance_mil",
+        "extra_clearance_mil", "effective_clearance_mil", "diff_partner",
+        "diff_gap_mil", "si_tier", "target_z0_ohm", "max_skew_mil",
+        "crosstalk_3w_mil", "min_parallel_vias", "preferred_layers",
+        "pour_instead_of_route", "forbid_via_layer_change", "use_plane_via",
+        "repel_from_roles", "repel_distance_mil"
+      ],
+      "properties": {
+        "net": {"type": "string"},
+        "role": {"type": "string"},
+        "priority": {"type": "integer"},
+        "min_width_mil": {"type": "number"},
+        "target_width_mil": {"type": "number"},
+        "neck_width_mil": {"type": "number"},
+        "max_neck_length_mil": {"type": "number"},
+        "clearance_mil": {"type": "number"},
+        "extra_clearance_mil": {"type": "number"},
+        "effective_clearance_mil": {"type": "number"},
+        "diff_partner": {"type": "string"},
+        "diff_gap_mil": {"type": "number"},
+        "si_tier": {"type": "integer"},
+        "target_z0_ohm": {"type": "number"},
+        "max_skew_mil": {"type": "number"},
+        "crosstalk_3w_mil": {"type": "number"},
+        "min_parallel_vias": {"type": "integer"},
+        "preferred_layers": {"type": "array", "items": {"type": "integer"}},
+        "pour_instead_of_route": {"type": "boolean"},
+        "forbid_via_layer_change": {"type": "boolean"},
+        "use_plane_via": {"type": "boolean"},
+        "repel_from_roles": {"type": "array", "items": {"type": "string"}},
+        "repel_distance_mil": {"type": "number"}
+      }
+    },
+    "flight_line": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["net", "pad_a", "pad_b", "ref_a", "ref_b", "x0", "y0", "x1", "y1", "length_mil"],
+      "properties": {
+        "net": {"type": "string"},
+        "pad_a": {"type": "integer"},
+        "pad_b": {"type": "integer"},
+        "ref_a": {"type": "string"},
+        "ref_b": {"type": "string"},
+        "x0": {"type": "number"},
+        "y0": {"type": "number"},
+        "x1": {"type": "number"},
+        "y1": {"type": "number"},
+        "length_mil": {"type": "number"}
+      }
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["schema", "units", "pads_total", "pads_smd", "pads_th",
+                   "nets_total", "nets_routable", "connections", "tracks_fixed",
+                   "vias_fixed", "keepouts", "pours", "flight_lines",
+                   "flight_length_mil", "diff_pairs"],
+      "properties": {
+        "schema": {"const": "gpurouter.board_snapshot/1"},
+        "units": {"const": "mil"},
+        "pads_total": {"type": "integer"},
+        "pads_smd": {"type": "integer"},
+        "pads_th": {"type": "integer"},
+        "nets_total": {"type": "integer"},
+        "nets_routable": {"type": "integer"},
+        "connections": {"type": "integer"},
+        "tracks_fixed": {"type": "integer"},
+        "vias_fixed": {"type": "integer"},
+        "keepouts": {"type": "integer"},
+        "pours": {"type": "integer"},
+        "flight_lines": {"type": "integer"},
+        "flight_length_mil": {"type": "number"},
+        "diff_pairs": {"type": "integer"}
+      }
+    }
+  }
+}

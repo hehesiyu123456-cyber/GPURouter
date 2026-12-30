@@ -1,8 +1,17 @@
-"""Package the GPURouter LCEDA bridge into a installable ``.eext`` archive.
+"""Package the GPURouter LCEDA bridge into an installable ``.eext`` archive.
 
-The shipped extension is plain CommonJS JavaScript (``dist/index.js``), so no
-npm install / TypeScript compile step is required on the build machine. This
-script only validates the manifest and zips the four required entries.
+The shipped extension is plain JavaScript (``dist/index.js``), so no npm
+install / TypeScript compile step is required on the build machine. This
+script only validates the manifest and zips the nine entries: the six
+runtime entries plus ``README.md`` / ``CHANGELOG.md`` (extension-store
+requirements) and the source-root ``LICENSE`` (MITNC-1.0 full text).
+
+The panel page has one source, ``gpurouter/web/panel.html``. It is packaged
+byte for byte at ``iframe/panel.html`` (the path the extension opens with
+``eda.sys_IFrame.openIFrame``) and at two mirror locations in the package,
+which the extension only tries when the first path cannot be loaded. Nothing
+is injected into the page: inside the EDA dialog it runs as an ordinary
+document with the browser's own ``fetch`` (verified on client 4.1.126).
 
 Usage::
 
@@ -33,12 +42,25 @@ ENTRIES: Sequence[str] = (
     "extension.json",
     "dist/index.js",
     "images/logo.png",
-)
-PANEL_ARCNAMES: Sequence[str] = (
     "iframe/panel.html",
     "panel.html",
     "dist/panel.html",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
 )
+# ``LICENSE`` lives at the source root, not next to this script; it is read
+# from there and packaged under its plain name.  The archive layout (nine
+# entries) is pinned by the package tests.
+ROOT_ENTRIES: Sequence[str] = ("LICENSE",)
+REPO_ROOT = DEFAULT_SOURCE.parents[1]
+# ``iframe/panel.html`` is the path the extension opens. The two mirrors are
+# copies of the same bytes; the archive layout (nine entries) is pinned by the
+# package tests, and the extension falls through to them only if the first
+# path is missing from the installed extension.
+PANEL_ENTRY = "iframe/panel.html"
+PANEL_MIRRORS: Sequence[str] = ("panel.html", "dist/panel.html")
+PANEL_SOURCE = REPO_ROOT / "gpurouter" / "web" / "panel.html"
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{4,29}$")
 UUID_RE = re.compile(r"^[a-f0-9]{32}$")
 
@@ -66,31 +88,45 @@ def validate_manifest(source: Path) -> dict:
     return data
 
 
+def build_panel_page() -> bytes:
+    """The bytes of the one true panel page, ``gpurouter/web/panel.html``.
+
+    The EDA loads it into an ordinary dialog document, where the browser's
+    ``fetch`` reaches the loopback service directly, so the page ships as is.
+    """
+    if not PANEL_SOURCE.is_file():
+        raise FileNotFoundError(f"missing panel source: {PANEL_SOURCE}")
+    return PANEL_SOURCE.read_bytes()
+
+
 def build(source: Path, output: Path) -> Path:
     """Create ``output`` and verify the archive can be read back cleanly."""
     validate_manifest(source)
-    missing: List[str] = [rel for rel in ENTRIES if not (source / rel).is_file()]
+    generated = (PANEL_ENTRY,) + PANEL_MIRRORS
+    missing: List[str] = [rel for rel in ENTRIES if rel not in generated
+                          and rel not in ROOT_ENTRIES
+                          and not (source / rel).is_file()]
+    missing += [rel for rel in ROOT_ENTRIES if not (REPO_ROOT / rel).is_file()]
     if missing:
         raise FileNotFoundError(f"missing packaged entries: {', '.join(missing)}")
-
-    panel_src = source.parent.parent / "gpurouter" / "web" / "panel.html"
-    if not panel_src.is_file():
-        raise FileNotFoundError(f"missing panel.html: {panel_src}")
+    panel_page = build_panel_page()
 
     output.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
         for rel in ENTRIES:
-            archive.write(source / rel, arcname=rel)
-        for arc in PANEL_ARCNAMES:
-            archive.write(panel_src, arcname=arc)
+            if rel in generated:
+                archive.writestr(rel, panel_page)
+            elif rel in ROOT_ENTRIES:
+                archive.write(REPO_ROOT / rel, arcname=rel)
+            else:
+                archive.write(source / rel, arcname=rel)
 
-    expected = list(ENTRIES) + list(PANEL_ARCNAMES)
     with zipfile.ZipFile(output, "r") as archive:
         bad = archive.testzip()
         if bad is not None:
             raise OSError(f"corrupt entry in {output}: {bad}")
         names = archive.namelist()
-        if names != expected:
+        if names != list(ENTRIES):
             raise OSError(f"unexpected archive layout: {names}")
 
     print(f"[build] {output} ({output.stat().st_size} bytes)")

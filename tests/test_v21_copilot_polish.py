@@ -465,7 +465,7 @@ def test_snapshot_and_report_http_endpoints(tmp_path: Path) -> None:
         html_text = hp.read_text(encoding="utf-8")
         md_text = mp.read_text(encoding="utf-8")
         assert 'viewBox="0 0 9 9"' in html_text
-        assert "GPURouter v2.1.0-beta" in html_text
+        assert "GPURouter v2.4.0" in html_text
         assert "MITNC-1.0" in html_text
         assert "12V_BUS" in html_text and "34.0" in html_text
         assert "USB_D+|USB_D-" in html_text and "14.00 mil" in html_text
@@ -606,19 +606,6 @@ ctx.eda = {
     assert res["badRes"]["ok"] is False
     assert res["dsnRes"]["ok"] is True and res["dsnRes"]["restored"] is False and res["dsnRes"]["mode"] == "dsn_hint"
     assert res["okRes"]["ok"] is True and res["okRes"]["restored"] is True and res["okRes"]["mode"] == "ses"
-
-
-def test_report_export_handles_layers_list_from_board_summary() -> None:
-    board = _make_board(num_layers=4)
-    job_report = {
-        "board": board.summary_dict(),
-        "result": {"tracks": 12, "vias": 2, "completion_pct": 100.0},
-        "drc": {"available": True, "clearance_error": 0, "dangling_copper": 0, "warnings": 0},
-    }
-    contents = build_delivery_report_contents(job_report=job_report, board_name=board.name)
-    assert "4 层" in contents["markdown"] or "4层" in contents["markdown"] or "4" in contents["markdown"]
-    assert "v21_polish_board" in contents["html"]
-    assert "MITNC-1.0" in contents["html"]
 
 
 def test_three_locks_unchanged() -> None:

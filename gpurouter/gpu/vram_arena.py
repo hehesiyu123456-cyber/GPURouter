@@ -59,16 +59,80 @@ DILATE_STREAM_HOST = os.environ.get("GPUROUTER_VRAM_DILATE_STREAM_HOST", "0") ==
 # free VRAM does it activate the Wave 5 low-VRAM streaming levers (batch clone
 # limit, pool cap, chunk budget, host-streamed dilation, boundary trim).
 # Regular / small boards therefore keep the original full-speed path.
+#
+# v2.3 user-selectable VRAM guard (default 6 GB, range 1-124 GB).
+# Module-level ``AUTO_VRAM_GUARD`` keeps its historical env default ("0") for
+# pure-library callers and tests; UI/CLI default-enable it per job via
+# ``preset_env``.  When the user explicitly sets ``GPUROUTER_AUTO_VRAM_GUARD_CAP_GB``
+# or ``GPUROUTER_AUTO_VRAM_GUARD_CAP_MB``, that value is honored directly as the
+# ceiling/threshold (no clamping down to 6 GB or ``free_bytes * 0.35``; exceeding
+# physical VRAM is at the user's own risk).  When unset, the safe 8 GB RTX 3070
+# budget ``min(6144 MiB, free_bytes * 0.35)`` remains in effect.
 AUTO_VRAM_GUARD = os.environ.get("GPUROUTER_AUTO_VRAM_GUARD", "0") == "1"
+AUTO_VRAM_GUARD_DEFAULT_GB = 6
+AUTO_VRAM_GUARD_MIN_GB = 1
+AUTO_VRAM_GUARD_MAX_GB = 124
+AUTO_VRAM_GUARD_CAP_GB = 6.0
+AUTO_VRAM_GUARD_MIN_CAP_MB = AUTO_VRAM_GUARD_MIN_GB * 1024
+AUTO_VRAM_GUARD_MAX_CAP_MB = AUTO_VRAM_GUARD_MAX_GB * 1024
+AUTO_VRAM_GUARD_DEFAULT_CAP_MB = AUTO_VRAM_GUARD_DEFAULT_GB * 1024
 try:
     AUTO_VRAM_GUARD_FRACTION = max(0.05, min(0.95, float(
         os.environ.get("GPUROUTER_AUTO_VRAM_GUARD_FRACTION", "0.35"))))
 except (TypeError, ValueError):
     AUTO_VRAM_GUARD_FRACTION = 0.35
-try:
-    AUTO_VRAM_GUARD_CAP_MB = max(256, int(os.environ.get("GPUROUTER_AUTO_VRAM_GUARD_CAP_MB", "4096")))
-except (TypeError, ValueError):
-    AUTO_VRAM_GUARD_CAP_MB = 4096
+
+
+def clamp_vram_limit_gb(value: Any, default: int = AUTO_VRAM_GUARD_DEFAULT_GB) -> int:
+    """Clamp a user-supplied VRAM limit (GB) into ``[1, 124]``."""
+    if value is None or isinstance(value, bool):
+        return int(default)
+    s = str(value).strip()
+    if not s:
+        return int(default)
+    try:
+        num = float(s)
+    except (TypeError, ValueError):
+        return int(default)
+    if num != num:  # NaN
+        return int(default)
+    return max(AUTO_VRAM_GUARD_MIN_GB, min(AUTO_VRAM_GUARD_MAX_GB, int(round(num))))
+
+
+def resolve_vram_cap_mb(env: Optional[dict] = None) -> tuple[int, bool]:
+    """Resolve ``(cap_mb, user_override)`` from environment variables.
+
+    Reads ``GPUROUTER_AUTO_VRAM_GUARD_CAP_MB`` first (exact MiB granularity),
+    then ``GPUROUTER_AUTO_VRAM_GUARD_CAP_GB``.  Values are clamped to
+    ``[1024, 126976]`` MiB (1-124 GB).  Returns ``(6144, False)`` when unset.
+    """
+    src = os.environ if env is None else env
+    raw_mb = str(src.get("GPUROUTER_AUTO_VRAM_GUARD_CAP_MB", "") or "").strip()
+    if raw_mb:
+        try:
+            mb = int(round(float(raw_mb)))
+            return (
+                max(AUTO_VRAM_GUARD_MIN_CAP_MB, min(AUTO_VRAM_GUARD_MAX_CAP_MB, mb)),
+                True,
+            )
+        except (TypeError, ValueError):
+            pass
+    raw_gb = str(src.get("GPUROUTER_AUTO_VRAM_GUARD_CAP_GB", "") or "").strip()
+    if raw_gb:
+        try:
+            gb = float(raw_gb)
+            if gb == gb:  # not NaN
+                mb = int(round(gb * 1024.0))
+                return (
+                    max(AUTO_VRAM_GUARD_MIN_CAP_MB, min(AUTO_VRAM_GUARD_MAX_CAP_MB, mb)),
+                    True,
+                )
+        except (TypeError, ValueError):
+            pass
+    return AUTO_VRAM_GUARD_DEFAULT_CAP_MB, False
+
+
+AUTO_VRAM_GUARD_CAP_MB, _AUTO_VRAM_GUARD_USER_OVERRIDE = resolve_vram_cap_mb()
 
 try:
     ARENA_MB = max(256, int(os.environ.get("GPUROUTER_VRAM_ARENA_MB", "2048")))
@@ -82,6 +146,9 @@ _AUTO_STATE: Dict[str, Any] = {
     "estimated_peak_bytes": 0,
     "free_bytes": 0,
     "safety_fraction": AUTO_VRAM_GUARD_FRACTION,
+    "pool_cap_mb": 0,
+    "cap_gb": float(AUTO_VRAM_GUARD_CAP_GB),
+    "user_override": False,
 }
 
 TELEMETRY_PATH = os.environ.get("GPUROUTER_VRAM_TELEMETRY", "").strip()
@@ -137,15 +204,39 @@ def auto_guard_state() -> dict:
 def maybe_arm_auto_guard(nl: int, ny: int, nx: int, cp_mod: Any) -> dict:
     """Decide whether to activate the low-VRAM streaming levers for this run.
 
-    Inert unless ``GPUROUTER_AUTO_VRAM_GUARD=1``.  Uses ``Device().mem_info[0]``
-    (free bytes) on the current CuPy device; any device-query failure leaves
-    the guard disarmed (never abort routing).  Once armed, the module-level
-    low-VRAM levers are switched on for the remainder of the process.
+    Reads ``GPUROUTER_AUTO_VRAM_GUARD``, ``GPUROUTER_AUTO_VRAM_GUARD_CAP_GB``,
+    and ``GPUROUTER_AUTO_VRAM_GUARD_CAP_MB`` dynamically so per-job UI/CLI
+    ``preset_env`` settings take effect immediately.
+
+    When the user explicitly sets a GB/MB cap, ``user_cap_bytes`` is honored
+    directly as both the trigger threshold and the CuPy pool cap (no clamping
+    down to 6 GB or ``free_bytes * 0.35``; exceeding physical VRAM is at the
+    user's own risk).  When unset (default 6 GB), the safe 8 GB card guard
+    ``min(6144 MiB, free_bytes * 0.35)`` applies.
     """
     global BATCH_CLONE_LIMIT, DISTANCE_CAP_MB, DILATE_CHUNK_BUDGET, DILATE_STREAM_HOST, TRIM_ENABLED
-    _AUTO_STATE["armed"] = bool(AUTO_VRAM_GUARD)
-    if not AUTO_VRAM_GUARD:
+    env_guard = os.environ.get("GPUROUTER_AUTO_VRAM_GUARD")
+    guard_enabled = bool(AUTO_VRAM_GUARD) if env_guard is None else (env_guard.strip() == "1")
+    _AUTO_STATE["armed"] = guard_enabled
+    if not guard_enabled:
+        _AUTO_STATE["triggered"] = False
+        _AUTO_STATE["reason"] = "disabled"
         return auto_guard_state()
+
+    env_has_cap = (
+        str(os.environ.get("GPUROUTER_AUTO_VRAM_GUARD_CAP_MB", "") or "").strip() != ""
+        or str(os.environ.get("GPUROUTER_AUTO_VRAM_GUARD_CAP_GB", "") or "").strip() != ""
+    )
+    if env_has_cap:
+        cap_mb, user_override = resolve_vram_cap_mb()
+    else:
+        cap_mb = max(
+            AUTO_VRAM_GUARD_MIN_CAP_MB,
+            min(AUTO_VRAM_GUARD_MAX_CAP_MB, int(AUTO_VRAM_GUARD_CAP_MB)),
+        )
+        user_override = False
+    cap_gb = round(cap_mb / 1024.0, 3)
+
     estimate = estimate_dilation_peak_bytes(nl, ny, nx)
     free_bytes = 0
     try:
@@ -156,10 +247,36 @@ def maybe_arm_auto_guard(nl: int, ny: int, nx: int, cp_mod: Any) -> dict:
         free_bytes = 0
     _AUTO_STATE["estimated_peak_bytes"] = estimate
     _AUTO_STATE["free_bytes"] = free_bytes
-    threshold = int(free_bytes * AUTO_VRAM_GUARD_FRACTION)
-    if free_bytes > 0 and estimate > threshold:
+    _AUTO_STATE["cap_gb"] = cap_gb
+    _AUTO_STATE["user_override"] = user_override
+
+    if user_override:
+        # User explicitly picked a 1-124 GB cap: honor it directly (user owns OOM risk).
+        threshold = int(cap_mb) * 1024 * 1024
+        pool_cap = max(AUTO_VRAM_GUARD_MIN_CAP_MB, min(AUTO_VRAM_GUARD_MAX_CAP_MB, int(cap_mb)))
+    else:
+        # Default safe guard for 8 GB cards: min(6144 MiB, free_bytes * fraction).
+        threshold = int(free_bytes * AUTO_VRAM_GUARD_FRACTION)
+        pool_cap = min(cap_mb, AUTO_VRAM_GUARD_DEFAULT_CAP_MB)
+        if free_bytes > 0:
+            pool_cap = min(pool_cap, int((free_bytes * AUTO_VRAM_GUARD_FRACTION) / (1024 * 1024)))
+        pool_cap = max(256, pool_cap)
+    _AUTO_STATE["pool_cap_mb"] = pool_cap
+
+    if user_override and estimate > threshold:
         BATCH_CLONE_LIMIT = BATCH_CLONE_LIMIT or 1
-        DISTANCE_CAP_MB = DISTANCE_CAP_MB or AUTO_VRAM_GUARD_CAP_MB
+        if str(os.environ.get("GPUROUTER_VRAM_DISTANCE_CAP_MB", "") or "").strip() == "":
+            DISTANCE_CAP_MB = pool_cap
+        else:
+            DISTANCE_CAP_MB = DISTANCE_CAP_MB or pool_cap
+        DILATE_CHUNK_BUDGET = DILATE_CHUNK_BUDGET or 1
+        DILATE_STREAM_HOST = True
+        TRIM_ENABLED = True
+        _AUTO_STATE["triggered"] = True
+        _AUTO_STATE["reason"] = "estimated_peak_above_user_cap"
+    elif (not user_override) and free_bytes > 0 and estimate > threshold:
+        BATCH_CLONE_LIMIT = BATCH_CLONE_LIMIT or 1
+        DISTANCE_CAP_MB = DISTANCE_CAP_MB or pool_cap
         DILATE_CHUNK_BUDGET = DILATE_CHUNK_BUDGET or 1
         DILATE_STREAM_HOST = True
         TRIM_ENABLED = True
@@ -167,7 +284,10 @@ def maybe_arm_auto_guard(nl: int, ny: int, nx: int, cp_mod: Any) -> dict:
         _AUTO_STATE["reason"] = "estimated_peak_above_free_fraction"
     else:
         _AUTO_STATE["triggered"] = False
-        _AUTO_STATE["reason"] = "within_free_budget" if free_bytes > 0 else "device_query_unavailable"
+        if user_override:
+            _AUTO_STATE["reason"] = "within_user_cap"
+        else:
+            _AUTO_STATE["reason"] = "within_free_budget" if free_bytes > 0 else "device_query_unavailable"
     return auto_guard_state()
 
 
@@ -236,6 +356,11 @@ def stats() -> dict:
         "peak_pool_used_bytes": _PEAK_USED,
         "peak_pool_total_bytes": _PEAK_TOTAL,
         "auto_vram_guard": AUTO_VRAM_GUARD,
+        "auto_vram_guard_cap_gb": AUTO_VRAM_GUARD_CAP_GB,
+        "auto_vram_guard_min_gb": AUTO_VRAM_GUARD_MIN_GB,
+        "auto_vram_guard_max_gb": AUTO_VRAM_GUARD_MAX_GB,
+        "auto_vram_guard_cap_mb": AUTO_VRAM_GUARD_CAP_MB,
+        "auto_vram_guard_max_cap_mb": AUTO_VRAM_GUARD_MAX_CAP_MB,
         "auto_vram_guard_state": dict(_AUTO_STATE),
     }
 

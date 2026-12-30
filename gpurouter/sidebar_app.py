@@ -8,7 +8,7 @@ browser without losing any workbench functionality.
 
 Usage::
 
-    python -m gpurouter.sidebar_app [--port 8766] [--smoke-seconds 8]
+    python -m gpurouter.sidebar_app [--port 8765] [--smoke-seconds 8]
 
 SPDX-License-Identifier: MIT
 """
@@ -103,21 +103,15 @@ _enable_per_monitor_dpi_awareness()
 TAB_HTML = """<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
 <style>
  html,body{margin:0;padding:0;width:28px;height:120px;overflow:hidden;
-   background:#F3F3F3;color:#1B1B1B;font-family:'Microsoft YaHei',sans-serif;
-   --fg:#111111;--dim:#C8C8C8}
- body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;
-   cursor:pointer;border:1px solid #D1D1D1;border-right:0;border-radius:4px 0 0 4px;box-sizing:border-box}
- body:hover{background:#E9E9E9;border-color:#0067C0}
- span{writing-mode:vertical-rl;font-size:11px;letter-spacing:2px;color:#5E5E5E}
+   background:#F3F3F3;color:#5E5E5E;font-family:'Microsoft YaHei',sans-serif}
+ body{display:flex;align-items:center;justify-content:center;cursor:pointer;
+   border:1px solid #D1D1D1;border-radius:4px;box-sizing:border-box}
+ span{writing-mode:vertical-rl;font-size:12px;letter-spacing:2px}
  @media (prefers-color-scheme:dark){
-   html,body{background:#202020;color:#F2F2F2;--fg:#F2F2F2;--dim:#555555}
+   html,body{background:#202020;color:#B4B4B4}
    body{border-color:#4A4A4A}
-   body:hover{background:#2D2D2D;border-color:#4CC2FF}
-   span{color:#B4B4B4}
  }
-</style></head><body title="点击展开 GPURouter 侧边栏">
-<svg width="18" height="18" viewBox="0 0 9 9" aria-hidden="true"><g fill="var(--dim)"><circle cx="1.5" cy="1.5" r="0.25"/><circle cx="2.5" cy="1.5" r="0.25"/><circle cx="3.5" cy="1.5" r="0.25"/><circle cx="4.5" cy="1.5" r="0.25"/><circle cx="6.5" cy="1.5" r="0.25"/><circle cx="7.5" cy="1.5" r="0.25"/><circle cx="1.5" cy="2.5" r="0.25"/><circle cx="2.5" cy="2.5" r="0.25"/><circle cx="3.5" cy="2.5" r="0.25"/><circle cx="4.5" cy="2.5" r="0.25"/><circle cx="6.5" cy="2.5" r="0.25"/><circle cx="7.5" cy="2.5" r="0.25"/><circle cx="1.5" cy="3.5" r="0.25"/><circle cx="2.5" cy="3.5" r="0.25"/><circle cx="3.5" cy="3.5" r="0.25"/><circle cx="4.5" cy="3.5" r="0.25"/><circle cx="6.5" cy="3.5" r="0.25"/><circle cx="7.5" cy="3.5" r="0.25"/><circle cx="1.5" cy="5.5" r="0.25"/><circle cx="2.5" cy="5.5" r="0.25"/><circle cx="3.5" cy="5.5" r="0.25"/><circle cx="6.5" cy="5.5" r="0.25"/><circle cx="7.5" cy="5.5" r="0.25"/><circle cx="1.5" cy="6.5" r="0.25"/><circle cx="2.5" cy="6.5" r="0.25"/><circle cx="3.5" cy="6.5" r="0.25"/><circle cx="6.5" cy="6.5" r="0.25"/><circle cx="7.5" cy="6.5" r="0.25"/><circle cx="1.5" cy="7.5" r="0.25"/><circle cx="2.5" cy="7.5" r="0.25"/><circle cx="3.5" cy="7.5" r="0.25"/><circle cx="4.5" cy="7.5" r="0.25"/><circle cx="6.5" cy="7.5" r="0.25"/><circle cx="7.5" cy="7.5" r="0.25"/></g><g fill="var(--fg)"><circle cx="5.5" cy="1.5" r="0.39"/><circle cx="5.5" cy="2.5" r="0.39"/><circle cx="5.5" cy="3.5" r="0.39"/><circle cx="1.5" cy="4.5" r="0.39"/><circle cx="2.5" cy="4.5" r="0.39"/><circle cx="3.5" cy="4.5" r="0.39"/><circle cx="4.5" cy="4.5" r="0.39"/><circle cx="5.5" cy="4.5" r="0.39"/><circle cx="6.5" cy="4.5" r="0.39"/><circle cx="7.5" cy="4.5" r="0.39"/><circle cx="4.5" cy="5.5" r="0.39"/><circle cx="5.5" cy="5.5" r="0.39"/><circle cx="4.5" cy="6.5" r="0.39"/><circle cx="5.5" cy="6.5" r="0.39"/><circle cx="5.5" cy="7.5" r="0.39"/></g></svg>
-<span>« 展开</span>
+</style></head><body title="点击展开 GPURouter"><span>« GPURouter</span>
 <script>
  document.body.addEventListener('click',function(){
    if(window.pywebview&&window.pywebview.api&&window.pywebview.api.expand){
@@ -134,7 +128,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         description="GPURouter 右侧贴边细条侧边栏（仅监听 127.0.0.1）",
     )
     parser.add_argument("--port", type=int, default=8765,
-                        help="HTTP 端口（默认 8765，与嘉立创 EDA 扩展统一）")
+                        help="HTTP 端口（默认 8765，与 r4 主工作台统一端口）")
     parser.add_argument("--hash-db", default=None, help="内测码哈希库路径")
     parser.add_argument("--jobs-dir", default=None, help="任务输出目录")
     parser.add_argument("--key-file", default=None, help="激活码保存路径")
@@ -345,6 +339,45 @@ class SidebarApi:
         return {"ok": True, "path": path, "collapsed": False, "topmost": self._topmost,
                 "message": "已展开侧边栏"}
 
+    def focus(self) -> Dict[str, Any]:
+        """Bring the docked sidebar to the front (called by /api/window/expand).
+
+        The HTTP handler runs on a server thread; pywebview marshals window
+        calls onto the UI thread (``Invoke``), so ``show``/``on_top`` here are
+        safe.  Every step is best-effort: a hidden/being-created window must
+        never make the endpoint fail.
+        """
+        if self._collapsed:
+            try:
+                self.expand()
+            except Exception:  # noqa: BLE001
+                pass
+        window = self._main if not self._collapsed else self._tab
+        if window is None:
+            window = self._main or self._tab
+        if window is not None:
+            self._safe(window, "show")
+            try:
+                window.on_top = True
+                self._topmost = True
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                handle = _window_hwnd(window)
+                if handle:
+                    ctypes.windll.user32.ShowWindow(ctypes.c_void_p(handle), 5)  # SW_SHOW
+                    ctypes.windll.user32.SetForegroundWindow(ctypes.c_void_p(handle))
+            except Exception:  # noqa: BLE001 - headless / non-Windows
+                pass
+        _log_layout({"action": "focus", "topmost": self._topmost})
+        return {"ok": True, "topmost": self._topmost, "collapsed": self._collapsed}
+
+    def toggle_collapse(self) -> Dict[str, Any]:
+        """Collapse when expanded and expand when collapsed (endpoint parity)."""
+        if self._collapsed:
+            return self.expand()
+        return self.collapse()
+
     def toggle_topmost(self) -> Dict[str, Any]:
         """Flip the always-on-top flag of the active window."""
         applied = self._set_topmost(not self._topmost)
@@ -353,18 +386,11 @@ class SidebarApi:
         return {"ok": applied, "topmost": self._topmost,
                 "message": "已置顶" if self._topmost else "已取消置顶"}
 
-    def toggleTopmost(self) -> Dict[str, Any]:  # noqa: N802 - JS camelCase alias
-        """CamelCase alias matching ``sidebar.html`` click handler."""
-        return self.toggle_topmost()
-
-    def toggle_collapse(self) -> Dict[str, Any]:
-        """Flip between expanded sidebar and right-edge collapsed tab."""
-        return self.expand() if self._collapsed else self.collapse()
-
     def layout(self) -> Dict[str, Any]:
         """Report geometry + the collapse path actually used (for HTML state)."""
         return {
             "ok": True,
+            "desktop_sidebar": True,
             "geometry": _dock_geometry(),
             "collapse_path": self._collapse_path,
             "collapsedBy": self._collapse_path,
@@ -387,15 +413,20 @@ class SidebarApi:
         return {"ok": True}
 
 
+def _brand_icon_path() -> Optional[Path]:
+    """Resolve the official multi-res brand .ico (source tree or installed app)."""
+    candidates = [
+        Path(__file__).resolve().parents[1] / "assets" / "brand" / "gpurouter.ico",
+        Path(sys.executable).resolve().parent / "assets" / "brand" / "gpurouter.ico",
+        Path(sys.executable).resolve().parent.parent / "assets" / "brand" / "gpurouter.ico",
+    ]
+    return next((p for p in candidates if p.is_file()), None)
+
+
 def _apply_brand_icon(hwnd: int) -> None:
     """Apply the official multi-res .ico to the Win32 window (taskbar/Alt-Tab)."""
     try:
-        candidates = [
-            Path(__file__).resolve().parents[1] / "assets" / "brand" / "gpurouter.ico",
-            Path(sys.executable).resolve().parent / "assets" / "brand" / "gpurouter.ico",
-            Path(sys.executable).resolve().parent.parent / "assets" / "brand" / "gpurouter.ico",
-        ]
-        ico = next((p for p in candidates if p.is_file()), None)
+        ico = _brand_icon_path()
         if ico is None:
             return
         u = ctypes.windll.user32  # type: ignore[attr-defined]
@@ -409,6 +440,14 @@ def _apply_brand_icon(hwnd: int) -> None:
         if hbig:
             u.SendMessageW(ctypes.c_void_p(hwnd), WM_SETICON, 1, hbig)
     except Exception:  # noqa: BLE001 - best-effort Windows icon
+        pass
+
+
+def _set_app_user_model_id(app_id: str) -> None:
+    """Give the process its own taskbar group so it does not inherit pythonw's icon."""
+    try:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(app_id)  # type: ignore[attr-defined]
+    except Exception:  # noqa: BLE001 - non-Windows / old shell32
         pass
 
 
@@ -607,6 +646,7 @@ def _snap_tab_to_edge(window: Any) -> None:
             if offset:
                 u.MoveWindow(ctypes.c_void_p(hwnd), x + offset, y, w, h, True)
         _square_corners(hwnd)
+        _apply_brand_icon(hwnd)
     except Exception:  # noqa: BLE001 - headless / non-Windows
         pass
 
@@ -678,6 +718,9 @@ def _run_native(webview_mod: Any, server: WorkbenchServer, url: str,
         print(f"[sidebar_app] 独立贴边标签不可用（{exc}），退化为收窄主窗。", flush=True)
         tab = None
     api.bind(main, tab, webview_mod)
+    # The extension's POST /api/window/expand resolves the desktop sidebar via
+    # this controller; without it the endpoint answered 503 and the .eext
+    # wrongly opened the in-EDA panel instead.
     try:
         server.window_controller = api
     except Exception:  # noqa: BLE001
@@ -756,7 +799,14 @@ def _run_native(webview_mod: Any, server: WorkbenchServer, url: str,
         threading.Thread(target=_smoke, name="sidebar-smoke", daemon=True).start()
 
     try:
-        webview_mod.start(debug=False, http_server=False)
+        # pywebview takes the window icon at start(); without it Windows shows
+        # the generic pythonw icon in the taskbar (the owner-visible bug).
+        _icon = _brand_icon_path()
+        try:
+            webview_mod.start(debug=False, http_server=False,
+                              icon=str(_icon) if _icon else None)
+        except TypeError:  # older pywebview without the `icon` keyword
+            webview_mod.start(debug=False, http_server=False)
     except Exception as exc:  # noqa: BLE001
         print(f"[sidebar_app] WebView2 启动失败（{exc}），降级为浏览器：{url}", flush=True)
         webbrowser.open(url)
@@ -804,6 +854,9 @@ def _default_hash_db() -> Path:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     """Start the loopback server, then open the docked native sidebar."""
     quiet_windows_error_mode()  # noqa: BLE001 - best-effort, before any child starts
+    # Own taskbar group + brand icon: without the explicit AUMID the pythonw
+    # window inherits the interpreter's generic icon in the taskbar.
+    _set_app_user_model_id("GPURouter.Sidebar")
     from .gpu_gate import apply_jit_environment, check_nvidia_gate
 
     apply_jit_environment()
@@ -812,28 +865,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print("[sidebar_app] " + gate["message"], file=sys.stderr, flush=True)
         return 2
     args = build_arg_parser().parse_args(list(argv) if argv is not None else None)
-    # Single-instance friendly: if another GPURouter sidebar is already live on
-    # this port, ask it to expand to the right edge and exit cleanly.
-    if args.smoke_seconds <= 0:
-        try:
-            import urllib.request
-
-            with urllib.request.urlopen(f"http://127.0.0.1:{int(args.port)}/api/health", timeout=1.0) as resp:
-                if resp.status == 200:
-                    req = urllib.request.Request(
-                        f"http://127.0.0.1:{int(args.port)}/api/window/expand",
-                        data=b"{}",
-                        headers={"Content-Type": "application/json"},
-                        method="POST",
-                    )
-                    try:
-                        urllib.request.urlopen(req, timeout=1.5).read()
-                    except Exception:
-                        pass
-                    print(f"[sidebar_app] 已检测到运行中的 GPURouter（端口 {args.port}），已唤醒侧边栏。", flush=True)
-                    return 0
-        except Exception:
-            pass
     _STOP_EVENT.clear()
     # The console is this companion's reason to exist: turn the job log stream
     # on for this server process (it is off by default for every other entry

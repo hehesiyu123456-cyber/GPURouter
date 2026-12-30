@@ -19,12 +19,8 @@ from typing import Any, Dict
 import pytest
 
 # --- ASCII-junction bootstrap (same pattern as tests/test_s6_sidebar_plugin.py) ---
-_PKG = None
-_candidates = glob.glob("E:/gpurouter/*/gpurouter/__init__.py")
-if _candidates:
-    _PKG = os.path.dirname(os.path.dirname(_candidates[0]))
-if not _PKG:
-    _PKG = str(Path(__file__).resolve().parents[1])
+# v2.3 P0 test-debt cleanup: resolve against this checkout, never a private E: mirror.
+_PKG = str(Path(__file__).resolve().parents[1])
 if _PKG not in sys.path:
     sys.path.insert(0, _PKG)
 
@@ -124,7 +120,9 @@ def test_panel_looks_like_the_sidebar() -> None:
     # No gradient / glow / ring gauge / emoji / numbered cards / big radius.
     assert "gradient" not in panel.lower()
     assert "border-radius: 1" not in panel and "border-radius: 2" not in panel
-    assert not re.search(r"[\U0001F300-\U0001FAFF☀-➿]", panel)
+    # Only the ASCII copy-feedback checkmark is permitted (no decorative glyphs).
+    # Strip the single functional checkmark used by "已复制 ✓" before the no-emoji scan.
+    assert not re.search(r"[\U0001F300-\U0001FAFF☀-➿]", panel.replace(" ✓", ""))
     # Narrower than the sidebar is not allowed: it is the wide main panel.
     assert "min-width: 560px" in panel and "max-width: 720px" in panel
     # The console line markup is built the same way as in the sidebar.
@@ -139,7 +137,7 @@ def test_plugin_source_has_the_panel_menu_item_and_openiframe_call() -> None:
         assert "function openPanel" in text, path
         assert "sys_IFrame.openIFrame" in text, path
         assert "PANEL_CANDIDATES" in text.split("function openPanel", 1)[1], path
-        assert "exports.openPanel = openPanel;" in text or "export { dfmSafe, route, openPanel, about };" in text, path
+        assert "exports.openPanel = openPanel;" in text or re.search(r"export \{ dfmSafe, route, openSidebar, openPanel, openMcpAccess, about(?:, [A-Za-z_][A-Za-z0-9_]*)* \};", text), path
     # The full-board route must open the panel after its result dialog.
     for path in PLUGIN_SOURCES:
         text = path.read_text(encoding="utf-8")
@@ -156,12 +154,13 @@ def test_manifest_registers_openpanel_and_keeps_the_four_original_items() -> Non
     register = [item["registerFn"] for item in group["menuItems"]]
     # The sidebar entry was removed: sys_Shell/IPC are unavailable in the EDA
     # sandbox and there is no local control endpoint to expand the window.
-    assert set(register) == {"dfmSafe", "route", "openPanel", "about"}
+    assert set(register) == {"dfmSafe", "route", "openSidebar", "openPanel", "openMcpAccess", "about"}
     assert len(register) == len(set(register)), "no duplicate menu entries"
     # Position: right after the full-board route.
-    assert register.index("openPanel") == register.index("route") + 1
+    assert register.index("openPanel") == 1
     titles = [item["title"] for item in group["menuItems"]]
     assert "打开布线面板" in titles
+    assert any("MCP" in t for t in titles)
     # No second group left behind.
     assert "gpurouterPanel" not in json.dumps(_manifest())
 

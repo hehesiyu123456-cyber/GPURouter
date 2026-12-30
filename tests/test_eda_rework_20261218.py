@@ -21,12 +21,8 @@ from typing import Any, Dict
 import pytest
 
 # --- ASCII-junction bootstrap (same as the other plugin tests) -------------
-_PKG = None
-_candidates = glob.glob("E:/gpurouter/*/gpurouter/__init__.py")
-if _candidates:
-    _PKG = os.path.dirname(os.path.dirname(_candidates[0]))
-if not _PKG:
-    _PKG = str(Path(__file__).resolve().parents[1])
+# v2.3 P0 test-debt cleanup: resolve against this checkout, never a private E: mirror.
+_PKG = str(Path(__file__).resolve().parents[1])
 if _PKG not in sys.path:
     sys.path.insert(0, _PKG)
 
@@ -158,7 +154,7 @@ def test_manifest_flags_are_on_with_official_field_names() -> None:
 def test_manifest_drops_unusable_sidebar_menu_item() -> None:
     items = _manifest()["headerMenus"]["pcb"][0]["menuItems"]
     register = [item["registerFn"] for item in items]
-    assert register == ["dfmSafe", "route", "openPanel", "about"]
+    assert register == ["openSidebar", "openPanel", "dfmSafe", "route", "openMcpAccess", "about"]
     titles = [item["title"] for item in items]
     assert "打开/呼出右侧布线栏" not in titles
     assert "全板自动布线" in titles
@@ -236,7 +232,7 @@ def test_plugin_opens_packaged_html_with_official_signature() -> None:
             assert f'"{p}"' in cand, p
         assert "attempts" in block and "REJECT" in block
         # Failure must be surfaced through the official dialog API.
-        assert "showInformationMessage" in block
+        assert "showInformationMessage" in text
         # No external URL / shell fallback remains.
         assert "http://" not in block and "sys_Shell" not in block
 

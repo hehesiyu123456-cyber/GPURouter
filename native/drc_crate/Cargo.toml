@@ -1,0 +1,18 @@
+[package]
+name = "gpurouter_drc_rs"
+version = "2.4.0"
+edition = "2021"
+license = "LicenseRef-MITNC-1.0"
+description = "Zero-dependency deterministic 2D BVH exact clearance geometry kernel for GPURouter ExactDRC (MITNC-1.0)."
+
+[lib]
+name = "gpurouter_drc_rs"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"

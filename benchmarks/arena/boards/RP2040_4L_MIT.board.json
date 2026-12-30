@@ -1,0 +1,575 @@
+{
+ "components": [
+  {
+   "designator": "U1",
+   "pads": [
+    {
+     "layer": 1,
+     "net": "PWR",
+     "padNumber": "L0",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 360.0,
+     "y": 420.0
+    },
+    {
+     "layer": 1,
+     "net": "N00",
+     "padNumber": "R0",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 520.0,
+     "y": 420.0
+    },
+    {
+     "layer": 1,
+     "net": "PWR",
+     "padNumber": "L1",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 360.0,
+     "y": 510.0
+    },
+    {
+     "layer": 1,
+     "net": "N01",
+     "padNumber": "R1",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 520.0,
+     "y": 510.0
+    },
+    {
+     "layer": 1,
+     "net": "PWR",
+     "padNumber": "L2",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 360.0,
+     "y": 600.0
+    },
+    {
+     "layer": 1,
+     "net": "N02",
+     "padNumber": "R2",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 520.0,
+     "y": 600.0
+    },
+    {
+     "layer": 1,
+     "net": "PWR",
+     "padNumber": "L3",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 360.0,
+     "y": 690.0
+    },
+    {
+     "layer": 1,
+     "net": "N03",
+     "padNumber": "R3",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 520.0,
+     "y": 690.0
+    },
+    {
+     "layer": 1,
+     "net": "PWR",
+     "padNumber": "L4",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 360.0,
+     "y": 780.0
+    },
+    {
+     "layer": 1,
+     "net": "N04",
+     "padNumber": "R4",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 520.0,
+     "y": 780.0
+    },
+    {
+     "layer": 1,
+     "net": "GND",
+     "padNumber": "L5",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 360.0,
+     "y": 870.0
+    },
+    {
+     "layer": 1,
+     "net": "N05",
+     "padNumber": "R5",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 520.0,
+     "y": 870.0
+    },
+    {
+     "layer": 1,
+     "net": "GND",
+     "padNumber": "L6",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 360.0,
+     "y": 960.0
+    },
+    {
+     "layer": 1,
+     "net": "N06",
+     "padNumber": "R6",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 520.0,
+     "y": 960.0
+    },
+    {
+     "layer": 1,
+     "net": "GND",
+     "padNumber": "L7",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 360.0,
+     "y": 1050.0
+    },
+    {
+     "layer": 1,
+     "net": "N07",
+     "padNumber": "R7",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 520.0,
+     "y": 1050.0
+    },
+    {
+     "layer": 1,
+     "net": "GND",
+     "padNumber": "L8",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 360.0,
+     "y": 1140.0
+    },
+    {
+     "layer": 1,
+     "net": "N08",
+     "padNumber": "R8",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 520.0,
+     "y": 1140.0
+    },
+    {
+     "layer": 1,
+     "net": "GND",
+     "padNumber": "L9",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 360.0,
+     "y": 1230.0
+    },
+    {
+     "layer": 1,
+     "net": "N09",
+     "padNumber": "R9",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 520.0,
+     "y": 1230.0
+    }
+   ]
+  },
+  {
+   "designator": "U2",
+   "pads": [
+    {
+     "layer": 1,
+     "net": "PWR",
+     "padNumber": "L0",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 1280.0,
+     "y": 420.0
+    },
+    {
+     "layer": 1,
+     "net": "N07",
+     "padNumber": "R0",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 1440.0,
+     "y": 420.0
+    },
+    {
+     "layer": 1,
+     "net": "PWR",
+     "padNumber": "L1",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 1280.0,
+     "y": 510.0
+    },
+    {
+     "layer": 1,
+     "net": "N08",
+     "padNumber": "R1",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 1440.0,
+     "y": 510.0
+    },
+    {
+     "layer": 1,
+     "net": "PWR",
+     "padNumber": "L2",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 1280.0,
+     "y": 600.0
+    },
+    {
+     "layer": 1,
+     "net": "N09",
+     "padNumber": "R2",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 1440.0,
+     "y": 600.0
+    },
+    {
+     "layer": 1,
+     "net": "PWR",
+     "padNumber": "L3",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 1280.0,
+     "y": 690.0
+    },
+    {
+     "layer": 1,
+     "net": "N00",
+     "padNumber": "R3",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 1440.0,
+     "y": 690.0
+    },
+    {
+     "layer": 1,
+     "net": "PWR",
+     "padNumber": "L4",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 1280.0,
+     "y": 780.0
+    },
+    {
+     "layer": 1,
+     "net": "N01",
+     "padNumber": "R4",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 1440.0,
+     "y": 780.0
+    },
+    {
+     "layer": 1,
+     "net": "GND",
+     "padNumber": "L5",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 1280.0,
+     "y": 870.0
+    },
+    {
+     "layer": 1,
+     "net": "N02",
+     "padNumber": "R5",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 1440.0,
+     "y": 870.0
+    },
+    {
+     "layer": 1,
+     "net": "GND",
+     "padNumber": "L6",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 1280.0,
+     "y": 960.0
+    },
+    {
+     "layer": 1,
+     "net": "N03",
+     "padNumber": "R6",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 1440.0,
+     "y": 960.0
+    },
+    {
+     "layer": 1,
+     "net": "GND",
+     "padNumber": "L7",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 1280.0,
+     "y": 1050.0
+    },
+    {
+     "layer": 1,
+     "net": "N04",
+     "padNumber": "R7",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 1440.0,
+     "y": 1050.0
+    },
+    {
+     "layer": 1,
+     "net": "GND",
+     "padNumber": "L8",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 1280.0,
+     "y": 1140.0
+    },
+    {
+     "layer": 1,
+     "net": "N05",
+     "padNumber": "R8",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 1440.0,
+     "y": 1140.0
+    },
+    {
+     "layer": 1,
+     "net": "GND",
+     "padNumber": "L9",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 1280.0,
+     "y": 1230.0
+    },
+    {
+     "layer": 1,
+     "net": "N06",
+     "padNumber": "R9",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 1440.0,
+     "y": 1230.0
+    }
+   ]
+  },
+  {
+   "designator": "C1",
+   "pads": [
+    {
+     "layer": 1,
+     "net": "PWR",
+     "padNumber": "1",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 870.0,
+     "y": 500.0
+    },
+    {
+     "layer": 1,
+     "net": "GND",
+     "padNumber": "2",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 930.0,
+     "y": 500.0
+    }
+   ]
+  },
+  {
+   "designator": "C2",
+   "pads": [
+    {
+     "layer": 1,
+     "net": "PWR",
+     "padNumber": "1",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 870.0,
+     "y": 900.0
+    },
+    {
+     "layer": 1,
+     "net": "GND",
+     "padNumber": "2",
+     "shape": [
+      "RECT",
+      24.0,
+      24.0
+     ],
+     "x": 930.0,
+     "y": 900.0
+    }
+   ]
+  }
+ ],
+ "copper": {},
+ "copperLayers": 4,
+ "outline": {
+  "bbox": {
+   "maxX": 1800.0,
+   "maxY": 1400.0,
+   "minX": 0.0,
+   "minY": 0.0
+  }
+ },
+ "project": {
+  "docName": "RP2040_4L_MIT"
+ },
+ "rules": {
+  "clearanceMil": 6.0,
+  "clearanceTrackTrackMil": 6.0,
+  "copperToEdgeMil": 10.0,
+  "powerWidthMil": 20.0,
+  "trackWidthMil": 10.0,
+  "trackWidthMinMil": 5.0,
+  "viaDiameterMil": 24.0,
+  "viaDrillMil": 12.0
+ }
+}
