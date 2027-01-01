@@ -1,0 +1,20 @@
+[package]
+name = "gpurouter-app"
+version = "2.4.2"
+edition = "2021"
+license = "LicenseRef-MITNC-1.0"
+description = "Unified single-binary GPURouter v2.4.2 host (HTTP/SSE/MCP + RTX 3070 Engine + Win32 WebView2 Sidebar)."
+
+[lib]
+name = "gpurouter_app"
+path = "src/lib.rs"
+
+[[bin]]
+name = "gpurouter"
+path = "src/main.rs"
+
+[dependencies]
+gpurouter-core = { path = "../gpurouter-core" }
+gpurouter-cuda = { path = "../gpurouter-cuda" }
+gpurouter-engine = { path = "../gpurouter-engine" }
+gpurouter-webview = { path = "../gpurouter-webview" }

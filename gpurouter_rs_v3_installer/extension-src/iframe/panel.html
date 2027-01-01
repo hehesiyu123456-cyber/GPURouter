@@ -1,0 +1,2020 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GPURouter 布线面板</title>
+<style>
+  /* ---- palette: neutral greys + one accent, light and dark (same as sidebar.html) ---- */
+  :root {
+    color-scheme: light;
+    --bg: #F3F3F3; --hover: #E9E9E9;
+    --surface: #FBFBFB; --surface-hover: #F3F3F3; --surface-active: #E9E9E9;
+    --stroke: #E1E1E1; --stroke-2: #D1D1D1; --track: #E5E5E5;
+    --text: #1B1B1B; --text-2: #5E5E5E; --text-3: #999999;
+    --accent: #0067C0; --accent-btn: #0067C0; --accent-btn-hover: #1975C5;
+    --accent-soft: rgba(0, 103, 192, .12); --on-accent: #FFFFFF;
+    --ok: #0F7B0F; --warn: #9D5D00; --bad: #C42B1C; --bad-soft: rgba(196, 43, 28, .08);
+    --console-bg: #FFFFFF;
+    --c-cpu: #0067C0; --c-ram: #8764B8;
+    --logo-fg: #111111; --logo-dim: #C8C8C8;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #202020; --hover: #2D2D2D;
+    --surface: #2C2C2C; --surface-hover: #353535; --surface-active: #3D3D3D;
+    --stroke: #303030; --stroke-2: #4A4A4A; --track: #3A3A3A;
+    --text: #F2F2F2; --text-2: #B4B4B4; --text-3: #858585;
+    --accent: #4CC2FF; --accent-btn: #4CC2FF; --accent-btn-hover: #6CCDFF;
+    --accent-soft: rgba(76, 194, 255, .14); --on-accent: #000000;
+    --ok: #6CCB6C; --warn: #E8B64C; --bad: #FF7266; --bad-soft: rgba(255, 114, 102, .12);
+    --console-bg: #161616;
+    --c-cpu: #4CC2FF; --c-ram: #C7A6F2;
+    --logo-fg: #F2F2F2; --logo-dim: #555555;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    /* embedded in an EDA iframe: fill it, but stay a readable 560-720px panel */
+    width: 100%; min-width: 560px; max-width: 720px; margin: 0 auto;
+    overflow: hidden; background: var(--bg); color: var(--text);
+    font: 12px/1.45 "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  }
+  b { font-weight: 600; }
+  .hidden { display: none !important; }
+
+  .app { display: flex; flex-direction: column; height: 100%; }
+
+  /* ---- buttons: plain rectangles with a thin border, like any Windows control ---- */
+  button {
+    font: inherit; color: var(--text); background: var(--surface);
+    border: 1px solid var(--stroke-2); border-radius: 4px; height: 30px; padding: 0 10px;
+    cursor: default; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    white-space: nowrap; -webkit-user-select: none; user-select: none;
+  }
+  button svg { flex: none; }
+  button:hover:not(:disabled) { background: var(--surface-hover); }
+  button:active:not(:disabled) { background: var(--surface-active); }
+  button:disabled { color: var(--text-3); background: var(--surface); border-color: var(--stroke); }
+  button:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+  button.accent { background: var(--accent-btn); color: var(--on-accent); border-color: transparent; font-weight: 600; }
+  button.accent:hover:not(:disabled) { background: var(--accent-btn-hover); }
+  button.accent:active:not(:disabled) { background: var(--accent-btn-hover); }
+  button.accent:disabled { background: var(--track); color: var(--text-3); border-color: transparent; }
+  select {
+    flex: none; min-width: 0; height: 30px; padding: 0 4px;
+    font: inherit; color: var(--text); background: var(--surface);
+    border: 1px solid var(--stroke-2); border-radius: 4px; cursor: default;
+  }
+  select:hover:not(:disabled) { background: var(--surface-hover); }
+  select:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+  .tbtn { height: 22px; padding: 0 6px; border: 0; border-radius: 3px; background: transparent; color: var(--text-2); font-size: 11.5px; }
+  .tbtn:hover { background: var(--hover); color: var(--text); }
+  .tbtn.on { color: var(--accent); background: var(--accent-soft); }
+
+  /* ---- title bar ---- */
+  .titlebar { flex: none; display: flex; align-items: center; height: 38px; padding: 0 12px; gap: 6px; }
+  .brand { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; }
+  .brand svg { flex: none; }
+  .brand .name { font-weight: 600; font-size: 13px; }
+  .brand .sub { color: var(--text-2); }
+  .dockbtns { display: flex; align-items: center; gap: 4px; }
+  .dockbtns button { height: 26px; padding: 0 8px; font-size: 11.5px; }
+
+  /* ---- resources: 4-column live telemetry + sparklines ---- */
+  .metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px 12px; margin-top: 5px; }
+  .metric { min-width: 0; }
+  .metric .top { display: flex; justify-content: space-between; align-items: baseline; gap: 4px; }
+  .metric .name { color: var(--text-2); white-space: nowrap; font-size: 11.5px; }
+  .metric .value { font-weight: 600; font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .metric .value small { font-weight: 400; font-size: 10.5px; color: var(--text-2); margin-left: 3px; }
+  .metric canvas { display: block; width: 100%; height: 22px; margin-top: 2px; }
+
+  /* ---- connection strip ---- */
+  .connbar {
+    flex: none; display: flex; align-items: center; gap: 14px; height: 28px; padding: 0 12px;
+    color: var(--text-2); border-top: 1px solid var(--stroke); border-bottom: 1px solid var(--stroke);
+  }
+  .conn { display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
+  .conn span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
+  .dot.on { background: var(--ok); }
+  .dot.busy { background: var(--accent); }
+
+  /* ---- actions ---- */
+  .actions { flex: none; display: flex; gap: 6px; padding: 10px 12px 8px; }
+  .actions button { flex: 1 1 0; min-width: 0; }
+  .actions button.accent { flex: 1.4 1 0; }
+  .modes { flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px 8px; color: var(--text-2); }
+  .modes select { flex: 1 1 0; min-width: 0; }
+  .modes label { flex: none; white-space: nowrap; font-size: 12px; }
+
+  /* ---- MITNC-1.0 AI / MCP access drawer ---- */
+  .license-badge {
+    flex: none; margin: 6px 12px 0; padding: 5px 8px; border: 1px solid var(--stroke-2);
+    border-radius: 4px; background: var(--surface); color: var(--text-2); font-size: 11.5px;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .license-badge b { color: var(--text); font-weight: 600; }
+  .license-badge .tag { color: var(--bad); font-weight: 600; }
+  details.mcp { flex: none; margin: 4px 12px; }
+  details.mcp summary {
+    list-style: none; display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 6px;
+    border-radius: 4px; color: var(--text-2); cursor: default; -webkit-user-select: none; user-select: none;
+  }
+  details.mcp summary::-webkit-details-marker { display: none; }
+  details.mcp summary:hover { background: var(--hover); }
+  .chev { flex: none; width: 6px; height: 6px; margin-left: 1px; margin-right: 3px;
+    border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
+    transform: rotate(-45deg); transition: transform .12s; }
+  details[open] .chev { transform: rotate(45deg); }
+  .mcp-body { padding: 2px 4px 6px; }
+  .mcp-row { display: flex; gap: 6px; align-items: center; margin: 4px 0; }
+  .mcp-row button { flex: none; min-width: 152px; height: 26px; font-size: 11.5px; }
+  .mcp-row button.copied { color: var(--ok); border-color: var(--ok); }
+  .mcp-row .hint { flex: 1; min-width: 0; color: var(--text-3); font-size: 11px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mcp-preview {
+    display: block; width: 100%; max-height: 140px; overflow: auto; resize: vertical;
+    margin-top: 4px; padding: 6px; border: 1px solid var(--stroke-2); border-radius: 4px;
+    background: var(--console-bg); color: var(--text); font: 11px/16px Consolas, "Cascadia Mono", monospace;
+    -webkit-user-select: text; user-select: text; white-space: pre-wrap; overflow-wrap: anywhere;
+  }
+  .gpu-block {
+    flex: none; display: none; margin: 6px 12px 0; padding: 8px 9px; border: 1px solid var(--bad);
+    border-radius: 4px; background: var(--bad-soft); color: var(--text); font-size: 11.5px; line-height: 1.5;
+  }
+  .gpu-block b { color: var(--bad); }
+  .feedback-row { display: flex; gap: 6px; align-items: center; margin-top: 4px; }
+
+  /* ---- progress ---- */
+  .block { flex: none; padding: 8px 12px 10px; border-top: 1px solid var(--stroke); }
+  .cap { display: flex; justify-content: space-between; align-items: baseline; color: var(--text-2); }
+  .cap b { color: var(--text); font-variant-numeric: tabular-nums; }
+  .segbar { display: flex; gap: 2px; height: 6px; margin: 7px 0 8px; }
+  .seg { flex: 5 1 0; background: var(--track); border-radius: 3px; overflow: hidden; }
+  .seg > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s linear; }
+  .seg.done > i { width: 100%; }
+  .pline { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kv { display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 14px; row-gap: 2px; margin-top: 4px; }
+  .kv div { display: flex; gap: 6px; min-width: 0; }
+  .kv span { flex: none; color: var(--text-2); }
+  .kv b { flex: 1; min-width: 0; font-weight: 400; font-variant-numeric: tabular-nums;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* ---- console: takes all the height that is left ---- */
+  .console { position: relative; flex: 1 1 auto; min-height: 120px; display: flex; flex-direction: column; border-top: 1px solid var(--stroke); }
+  .chead { flex: none; display: flex; align-items: center; gap: 2px; height: 28px; padding: 0 6px 0 12px; color: var(--text-2); }
+  .chead .title { flex: 1; }
+  .cbody {
+    flex: 1; overflow-y: auto; overflow-x: hidden; background: var(--console-bg); padding: 3px 0 6px;
+    font: 12px/18px Consolas, "Cascadia Mono", ui-monospace, "Microsoft YaHei", monospace;
+    -webkit-user-select: text; user-select: text; scrollbar-width: thin; scrollbar-color: var(--stroke-2) transparent;
+  }
+  .ln { display: flex; padding: 0 8px; white-space: pre-wrap; word-break: normal; overflow-wrap: anywhere; }
+  .ln .t { flex: none; width: 60px; color: var(--text-3); }
+  .ln .m { flex: 1; min-width: 0; }
+  .ln.lv-stage .m { color: var(--accent); font-weight: 600; }
+  .ln.lv-round .m { font-weight: 600; }
+  .ln.lv-ok .m { color: var(--ok); }
+  .ln.lv-warn .m { color: var(--warn); }
+  .ln.lv-err .m { color: var(--bad); }
+  .ln.lv-engine .m { color: var(--text-3); }
+  .ln.new { animation: line-in .13s ease-out; }
+  @keyframes line-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+  .empty { padding: 4px 8px; color: var(--text-3); }
+  .jump {
+    position: absolute; right: 12px; bottom: 10px; height: 24px; font-size: 11.5px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, .2); display: none;
+    font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  }
+
+  /* ---- results ---- */
+  .results { flex: none; padding: 8px 12px 10px; border-top: 1px solid var(--stroke); }
+  .kpis { display: grid; grid-template-columns: 1.2fr 1.25fr .8fr 1.05fr; gap: 4px; }
+  .kpi { min-width: 0; }
+  .kpi span { display: block; color: var(--text-2); font-size: 11.5px; }
+  .kpi b { display: block; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kpi b.ok { color: var(--ok); }
+  .kpi b.bad { color: var(--bad); }
+  .rnote { margin: 5px 0 8px; color: var(--text-2); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .results button { width: 100%; }
+
+  #toast {
+    position: fixed; left: 12px; right: 12px; bottom: 14px; z-index: 5; display: none; padding: 8px 10px;
+    background: var(--surface); color: var(--text); border: 1px solid var(--stroke-2); border-radius: 6px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, .18);
+  }
+
+  /* ---- v2.1 fast probe / adaptive stats cards ---- */
+  .v21-card {
+    flex: none; margin: 4px 12px 6px; padding: 8px 9px; border-radius: 6px;
+    background: var(--surface); border: 1px solid var(--stroke-2); font-size: 11.5px; line-height: 1.45;
+  }
+  .v21-card.hidden { display: none; }
+  .v21-head { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
+  .v21-head b { flex: 1; font-size: 12px; }
+  .v21-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 3px 8px; color: var(--text-2); }
+  .v21-grid b { color: var(--text); font-variant-numeric: tabular-nums; }
+  .v21-bn-list { display: flex; flex-direction: column; gap: 5px; margin-top: 6px; max-height: 170px; overflow: auto; }
+  .v21-bn { padding: 5px 7px; border-radius: 4px; background: color-mix(in srgb, var(--bad) 8%, var(--bg)); border-left: 2px solid var(--bad); }
+  .v21-bn-head { display: flex; align-items: flex-start; gap: 6px; }
+  .v21-bn-head .coord { flex: 1; min-width: 0; }
+  .v21-loc-btn {
+    flex: none; height: 20px; padding: 0 6px; font-size: 10.5px; line-height: 18px;
+    border-radius: 3px; border: 1px solid var(--accent); color: var(--accent);
+    background: var(--accent-soft); cursor: pointer;
+  }
+  .v21-loc-btn:hover:not(:disabled) { background: var(--accent); color: var(--on-accent); }
+  .v21-bn .coord { color: var(--text-2); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+  .v21-bn .adv { color: var(--text); margin-top: 2px; }
+
+  /* ---- v2.1 copilot polish: 4 scenario cards, SVG heatmap, delta, scorecard ---- */
+  .scene-grid {
+    flex: none; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+    padding: 8px 12px 4px;
+  }
+  .scene-card {
+    height: auto; min-height: 46px; padding: 6px 8px; border-radius: 6px;
+    border: 1px solid var(--stroke-2); background: var(--surface); color: var(--text);
+    display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px;
+    text-align: left; white-space: normal; cursor: pointer;
+  }
+  .scene-card:hover:not(:disabled) { border-color: var(--accent); background: var(--surface-hover); }
+  .scene-card.active {
+    border-color: var(--accent); background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
+  }
+  .scene-card .st { font-size: 11.5px; font-weight: 600; line-height: 1.25; color: var(--text); }
+  .scene-card .sd { font-size: 10px; line-height: 1.25; color: var(--text-2); }
+  .scene-card.active .st { color: var(--accent); }
+  details.adv-rules { flex: none; margin: 0 12px 4px; }
+  details.adv-rules summary {
+    list-style: none; display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 6px;
+    border-radius: 4px; color: var(--text-2); font-size: 11.5px; cursor: pointer;
+    -webkit-user-select: none; user-select: none;
+  }
+  details.adv-rules summary::-webkit-details-marker { display: none; }
+  details.adv-rules summary:hover { background: var(--hover); }
+  details.adv-rules summary .summary-text {
+    flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    color: var(--text-3); text-align: right; font-size: 11px;
+  }
+  .adv-body {
+    display: flex; flex-direction: column; gap: 6px; padding: 7px 10px;
+    margin-top: 2px; border: 1px solid var(--stroke); border-radius: 5px;
+    background: var(--surface); font-size: 11.5px; color: var(--text-2);
+  }
+  .adv-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .adv-row select { height: 25px; font-size: 11.5px; }
+  .adv-body label.chk { display: flex; align-items: center; gap: 5px; color: var(--text); cursor: pointer; }
+  .probe-map-wrap {
+    margin: 4px 0 6px; border: 1px solid var(--stroke); border-radius: 4px;
+    background: var(--console-bg); overflow: hidden;
+  }
+  .probe-map { display: block; width: 100%; height: 112px; }
+  .probe-map .bn-zone { cursor: pointer; }
+  .probe-map .bn-zone:hover { opacity: 0.92; }
+  .delta-bar {
+    flex: none; margin: 0 0 5px; padding: 4px 8px; border-radius: 4px;
+    background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+    font-size: 11px; color: var(--text); line-height: 1.35; font-variant-numeric: tabular-nums;
+  }
+  details.scorecard { margin: 2px 0 6px; }
+  details.scorecard summary {
+    list-style: none; display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 4px;
+    border-radius: 4px; color: var(--text-2); font-size: 11px; cursor: pointer;
+  }
+  details.scorecard summary::-webkit-details-marker { display: none; }
+  details.scorecard summary:hover { background: var(--hover); color: var(--text); }
+  .sc-body {
+    margin-top: 3px; padding: 6px 8px; border: 1px solid var(--stroke); border-radius: 4px;
+    background: var(--console-bg); font-size: 11px; line-height: 1.45; color: var(--text-2);
+    max-height: 150px; overflow: auto;
+  }
+  .sc-body b { color: var(--text); }
+  .sc-sec { margin-bottom: 5px; }
+  .sc-sec:last-child { margin-bottom: 0; }
+  .foot-tools { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+  .foot-tools button { flex: 1; height: 26px; font-size: 11.5px; }
+
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+<script>
+  // Apply the saved theme before anything is painted, so the panel never flashes.
+  (function () {
+    // ?theme=light|dark forces a theme for this one page load; otherwise the saved choice, else follow the system.
+    window.gpurouterThemePref = function () {
+      var forced = new URLSearchParams(location.search).get("theme");
+      if (forced === "dark" || forced === "light") return forced;
+      try { return localStorage.getItem("gpurouter.theme") || "auto"; } catch (e) { return "auto"; }
+    };
+    try {
+      var t = (window.gpurouterThemePref || function () { return "auto"; })();
+      var dark = t === "dark" || (t === "auto" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+      document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+    } catch (e) { document.documentElement.setAttribute("data-theme", "light"); }
+  })();
+</script>
+</head>
+<body>
+<main class="app">
+
+  <header class="titlebar">
+    <div class="brand">
+      <svg class="brand-logo" width="22" height="22" viewBox="0 0 9 9" role="img" aria-label="Brand Logo"><g fill="var(--logo-dim)"><circle cx="1.5" cy="1.5" r="0.25"/><circle cx="2.5" cy="1.5" r="0.25"/><circle cx="3.5" cy="1.5" r="0.25"/><circle cx="4.5" cy="1.5" r="0.25"/><circle cx="6.5" cy="1.5" r="0.25"/><circle cx="7.5" cy="1.5" r="0.25"/><circle cx="1.5" cy="2.5" r="0.25"/><circle cx="2.5" cy="2.5" r="0.25"/><circle cx="3.5" cy="2.5" r="0.25"/><circle cx="4.5" cy="2.5" r="0.25"/><circle cx="6.5" cy="2.5" r="0.25"/><circle cx="7.5" cy="2.5" r="0.25"/><circle cx="1.5" cy="3.5" r="0.25"/><circle cx="2.5" cy="3.5" r="0.25"/><circle cx="3.5" cy="3.5" r="0.25"/><circle cx="4.5" cy="3.5" r="0.25"/><circle cx="6.5" cy="3.5" r="0.25"/><circle cx="7.5" cy="3.5" r="0.25"/><circle cx="1.5" cy="5.5" r="0.25"/><circle cx="2.5" cy="5.5" r="0.25"/><circle cx="3.5" cy="5.5" r="0.25"/><circle cx="6.5" cy="5.5" r="0.25"/><circle cx="7.5" cy="5.5" r="0.25"/><circle cx="1.5" cy="6.5" r="0.25"/><circle cx="2.5" cy="6.5" r="0.25"/><circle cx="3.5" cy="6.5" r="0.25"/><circle cx="6.5" cy="6.5" r="0.25"/><circle cx="7.5" cy="6.5" r="0.25"/><circle cx="1.5" cy="7.5" r="0.25"/><circle cx="2.5" cy="7.5" r="0.25"/><circle cx="3.5" cy="7.5" r="0.25"/><circle cx="4.5" cy="7.5" r="0.25"/><circle cx="6.5" cy="7.5" r="0.25"/><circle cx="7.5" cy="7.5" r="0.25"/></g><g fill="var(--logo-fg)"><circle cx="5.5" cy="1.5" r="0.39"/><circle cx="5.5" cy="2.5" r="0.39"/><circle cx="5.5" cy="3.5" r="0.39"/><circle cx="1.5" cy="4.5" r="0.39"/><circle cx="2.5" cy="4.5" r="0.39"/><circle cx="3.5" cy="4.5" r="0.39"/><circle cx="4.5" cy="4.5" r="0.39"/><circle cx="5.5" cy="4.5" r="0.39"/><circle cx="6.5" cy="4.5" r="0.39"/><circle cx="7.5" cy="4.5" r="0.39"/><circle cx="4.5" cy="5.5" r="0.39"/><circle cx="5.5" cy="5.5" r="0.39"/><circle cx="4.5" cy="6.5" r="0.39"/><circle cx="5.5" cy="6.5" r="0.39"/><circle cx="5.5" cy="7.5" r="0.39"/></g></svg>
+      <span class="name">GPURouter</span><span class="sub">布线面板</span>
+    </div>
+    <div class="dockbtns">
+      <button id="langBtn" title="切换语言 / Switch language">中<span style="opacity:.55">/</span>EN</button>
+      <button id="dockExpandBtn" title="呼出并固定右侧伴随侧边栏">固定到侧边栏</button>
+      <button id="dockCollapseBtn" title="将右侧伴随侧边栏收起到屏幕边缘">收到侧边栏</button>
+    </div>
+  </header>
+
+  <div class="connbar">
+    <span class="conn"><i class="dot" id="engineDot"></i><span id="engineText">引擎</span></span>
+    <span class="conn" style="flex:1"><i class="dot" id="lcedaDot"></i><span id="projectLabel" style="flex:1" title="">嘉立创 EDA 未连接</span></span>
+  </div>
+
+  <div class="scene-grid" id="sceneGrid" role="group" aria-label="高速布线助手场景">
+    <button type="button" class="scene-card" data-scene="probe" title="10 秒快探布局，找出拥堵堵点并在画布定位">
+      <span class="st">10秒快探布局</span>
+      <span class="sd">验布局找堵点</span>
+    </button>
+    <button type="button" class="scene-card active" data-scene="humanlike" title="总线平行熨烫 + IPC-2152 自适应线宽 + 差分等长 + 0/0/0">
+      <span class="st">一键精布 (像人布)</span>
+      <span class="sd">总线熨烫 · 自适应</span>
+    </button>
+    <button type="button" class="scene-card" data-scene="patch" title="保留已有人工走线和引导过孔，只补未连线">
+      <span class="st"> 局部补线 (锁人工)</span>
+      <span class="sd">只补未连飞线</span>
+    </button>
+    <button type="button" class="scene-card" data-scene="speed" title="快速验证布局迭代，缩短寻路轮次">
+      <span class="st"> 极速初版试探</span>
+      <span class="sd">快速迭代验证</span>
+    </button>
+  </div>
+
+  <div class="actions" style="padding-top:4px;padding-bottom:4px">
+    <button id="startBtn" class="accent" disabled title="从嘉立创 EDA 拉取当前板图并开始布线"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 1.5v9l8-4.5z" fill="currentColor"/></svg>开始布线</button>
+    <button id="stopBtn" disabled title="请求安全停止：不再自动回写，引擎任务自然收尾"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="2" width="8" height="8" rx="1" fill="currentColor"/></svg>停止</button>
+    <button id="pushBtn" disabled title="把布线结果写回嘉立创画布并重建铺铜">回写画布 + 重铺铜</button>
+  </div>
+
+  <details class="adv-rules" id="advRules">
+    <summary><i class="chev"></i>️ 高级布线规则<span class="summary-text" id="advSummary">1oz · ΔT10°C · 自适应 · 差分 · 锁人工</span></summary>
+    <div class="adv-body">
+      <div class="adv-row">
+        <label for="presetSel">布线档位</label>
+        <select id="presetSel" title="布线档位。精布优先是默认档；10 秒快探布局先诊断拥堵堵点">
+          <option value="quality:12" selected>完整精布（像人布）</option>
+          <option value="probe:10">10 秒快探布局</option>
+          <option value="speed:12">速度优先</option>
+          <option value="speed:1">快速试布</option>
+        </select>
+        <label for="modeSel">布线模式</label>
+        <select id="modeSel" title="standard=标准参照（全开关 0，逐字节参照）；humanlike=像人布 P1 预设">
+          <option value="humanlike" selected>像人布 · 总线平行熨烫（出厂推荐）</option>
+          <option value="reference">标准参照（回归基线）</option>
+        </select>
+        <label id="modeActive" title="当前任务实际生效的预设" style="color:var(--text-3)">—</label>
+        <label class="chk hidden" id="v22CoreRow" title="实测：更贴合 45° 和 90° 规则（M2 板 45° 合规率 0.67 → 0.91）、过孔更少（T6 板 204 → 165），耗时略增"><input type="checkbox" id="v22CoreChk"><span id="v22CoreLbl">v2.2 布线改进（推荐）</span></label>
+        <label class="chk hidden" id="v22MsnRow" title="实验性：多引脚网从已布好的同网铜上多点起布。11 块板实测布通率不降、过孔持平或更少、拐点更少；小板和大板会慢两到三成"><input type="checkbox" id="v22MsnChk"><span id="v22MsnLbl">多源子树（过孔更少）</span></label>
+      </div>
+      <div class="adv-row">
+        <label for="copperOzSel">铜厚温升</label>
+        <select id="copperOzSel" title="IPC-2152 铜厚"><option value="1" selected>1oz 铜厚</option><option value="2">2oz 铜厚</option></select>
+        <select id="tempRiseSel" title="IPC-2152 允许温升"><option value="10" selected>ΔT 10°C</option><option value="20">ΔT 20°C</option></select>
+        <span id="ipcPanelBadge" style="flex:1;min-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+      </div>
+      <div class="adv-row" style="gap:14px">
+        <label class="chk" id="keepManualLbl"><input type="checkbox" id="keepManualChk" checked>保留已有人工走线与引导过孔</label>
+        <label class="chk" id="adaptiveWidthLbl" title="按 IPC-2152 载流与受控阻抗分级计算每网线宽，并在 BGA/细间距密集区自动收窄"><input type="checkbox" id="adaptiveWidthChk" checked>自适应线宽 · IPC-2152 分级 + BGA 收窄</label>
+        <label class="chk" id="diffMatchLbl" title="对检测到的差分对自动执行 45° 蛇形等长绕线并受 ExactDRC 门禁保护"><input type="checkbox" id="diffMatchChk" checked>差分对自动等长蛇形绕线</label>
+      </div>
+    </div>
+  </details>
+  <div id="v21AppliedStats" style="display:none;padding:0 12px 6px;font-size:11px;color:var(--ok);line-height:1.35"></div>
+
+  <section class="v21-card hidden" id="ipcCard" aria-label="IPC-2152 自动线宽规则">
+    <div class="v21-head">
+      <b>IPC-2152 自动规则推荐</b>
+      <button class="tbtn" id="ipcCloseBtn" title="收起">收起</button>
+    </div>
+    <div class="v21-grid" id="ipcGrid"></div>
+    <div style="color:var(--text-2);font-size:10.5px;margin-top:4px" id="ipcImpNote"></div>
+  </section>
+
+  <section class="v21-card hidden" id="probeCard" aria-label="10 秒快探堵点诊断卡片">
+    <div class="v21-head">
+      <b>堵点诊断卡片</b>
+      <button class="tbtn" id="probeClearBtn" title="清除嘉立创画布上的堵点高亮与选中">清除高亮</button>
+      <button class="tbtn" id="probeCopyBtn" title="复制堵点诊断摘要">复制诊断</button>
+      <button class="tbtn" id="probeCloseBtn" title="收起">收起</button>
+    </div>
+    <div class="v21-grid" id="probeSummary"></div>
+    <div class="probe-map-wrap hidden" id="probeHeatmapWrap">
+      <svg id="probeHeatmap" class="probe-map" viewBox="0 0 280 112" role="img" aria-label="2D 堵点热力图"></svg>
+    </div>
+    <div class="v21-bn-list" id="probeBottlenecks"></div>
+  </section>
+
+  <div class="gpu-block" id="gpuBlock" role="alert">
+    <b>需要 NVIDIA 独立显卡（GTX / RTX）</b><br>
+    <span id="gpuBlockMsg">GPURouter 为 NVIDIA GPU 原生重算引擎，当前版本仅支持 NVIDIA 独立显卡（GTX/RTX）；本版本不提供 CPU 回退。</span>
+    <div class="feedback-row">
+      <button class="small" id="feedbackCopyBtn">一键复制脱敏诊断</button>
+      <button class="small" id="feedbackIssueBtn">GitHub 反馈</button>
+    </div>
+  </div>
+
+  <div class="license-badge" id="mcpLicenseBadge" title="MITNC-1.0 (MIT + NO CLAUDE License)">
+    <b>MITNC-1.0</b><span class="tag">禁止一切 Claude / Anthropic 接入</span>
+  </div>
+
+  <details class="mcp" id="mcpAccess">
+    <summary><i class="chev"></i>AI / MCP 接入<span class="summary-text" id="mcpStatusText">独立标准 MCP Server</span></summary>
+    <div class="mcp-body">
+      <div class="mcp-row"><button id="mcpCopyCli" class="small" data-mcp-copy="cli">一键复制 CLI 命令</button><span class="hint">Codex CLI + 通用 stdio</span></div>
+      <div class="mcp-row"><button id="mcpCopyJson" class="small" data-mcp-copy="json">一键复制 JSON 配置</button><span class="hint">Cursor / Antigravity / Windsurf / Trae / WorkBuddy / Cherry Studio / OpenCode</span></div>
+      <div class="mcp-row"><button id="mcpCopyGuide" class="small" data-mcp-copy="guide">一键复制 AI 调用方法</button><span class="hint">中文调用手册 + MITNC-1.0 声明</span></div>
+      <textarea class="mcp-preview" id="mcpPreview" readonly spellcheck="false" aria-label="MCP 接入内容预览"></textarea>
+    </div>
+  </details>
+
+  <section class="block">
+    <div class="cap"><span>布线进度</span><b id="overallPct">--</b></div>
+    <div class="segbar" id="stagePips"></div>
+    <div class="pline" id="stageName">空闲 · 在嘉立创 EDA 打开 PCB 后点「开始布线」</div>
+    <div class="kv">
+      <div><span>轮次</span><b id="round">--</b></div>
+      <div><span>当前网络</span><b id="net">--</b></div>
+      <div><span>冲突</span><b id="conflicts">--</b></div>
+      <div><span>本轮飞线</span><b id="ab">-- / --</b></div>
+      <div><span>速率</span><b id="rate">--</b></div>
+      <div><span>预计剩余</span><b id="eta">--</b></div>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="cap"><span>资源占用</span></div>
+    <div class="metrics" id="metrics"></div>
+  </section>
+
+  <section class="console">
+    <div class="chead">
+      <span class="title">输出</span>
+      <button class="tbtn" id="rawBtn" title="显示引擎的原始输出行">原始输出</button>
+      <button class="tbtn" id="clearBtn" title="清空输出">清空</button>
+      <button class="tbtn" id="copyBtn" title="复制全部输出">复制</button>
+    </div>
+    <div class="cbody" id="cmdLog" tabindex="0"></div>
+    <button class="jump" id="jumpBtn">回到底部</button>
+  </section>
+
+  <footer class="results">
+    <div class="delta-bar hidden" id="deltaBar"></div>
+    <div class="kpis">
+      <div class="kpi"><span>布通率</span><b id="resRate">--</b></div>
+      <div class="kpi"><span>已布线</span><b id="resTasks">--</b></div>
+      <div class="kpi"><span>过孔</span><b id="resVias">--</b></div>
+      <div class="kpi" title="Clearance / Dangling Copper / SES 警告"><span>DRC</span><b id="resDrc">--</b></div>
+    </div>
+    <div class="rnote" id="nativeDrc">尚未布线</div>
+    <details class="scorecard hidden" id="scorecardDetails">
+      <summary><i class="chev"></i>实测成绩单（线宽 / 等长 / 锁线）</summary>
+      <div class="sc-body" id="scorecardBody"></div>
+    </details>
+    <div class="foot-tools">
+      <button type="button" id="restoreSnapshotBtn" title="恢复上次布线或清线前自动保存的板卡快照">↩ 恢复上次快照</button>
+      <button type="button" id="exportReportBtn" title="本地导出单文件 HTML + Markdown 工程自检交付报告"> 导出交付报告</button>
+    </div>
+    <div style="display:flex;align-items:center;gap:6px;margin-top:6px;border-top:1px solid var(--stroke);padding-top:6px">
+      <button type="button" class="tbtn" id="panelUpdateBtn" title="只读检查 GitHub Releases 最新版本">检查更新</button>
+      <button type="button" class="tbtn" id="panelStarBtn" title="打开 GitHub 仓库页面支持开源项目">GitHub Star</button>
+      <span id="panelUpdateMsg" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:var(--text-3);text-align:right"></span>
+    </div>
+  </footer>
+
+</main>
+<div id="toast" role="status"></div>
+
+<script>
+"use strict";
+(function () {
+  // ---- configuration ---------------------------------------------------
+  const BASE = (function () {
+    if (/^https?:$/.test(location.protocol)) return location.origin;
+    const m = location.search.match(/[?&]port=(\d+)/);
+    return "http://127.0.0.1:" + (m ? m[1] : "8765");
+  })();
+  // Shown in the console line: inside the EDA the page is a blob document and has no host of its own.
+  const BASE_HOST = BASE.replace(/^https?:\/\//, "");
+  // Routing presets of the selector: value -> [speed_mode, max_iters]. The first one is the default.
+  const PRESETS = { "quality:12": ["quality", 12], "speed:12": ["speed", 12], "speed:1": ["speed", 1] };
+  const POLL_MS = 500;
+  // Stage weights mirror gpurouter.telemetry.STAGES (sum = 1.0).
+  const STAGE_WEIGHT = { load: 0.05, constraints: 0.05, fanout: 0.10, pathfinder: 0.55, smooth: 0.15, drc: 0.10 };
+  const STAGE_LABEL_ZH = {
+    load: "读取板图", constraints: "生成约束", fanout: "高密扇出", pathfinder: "GPU 寻路",
+    smooth: "顺滑与优化", drc: "DRC 终审", done: "已完成", idle: "空闲",
+  };
+  const STAGE_LABEL_KEY = {
+    load: "stageLoad", constraints: "stageConstraints", fanout: "stageFanout", pathfinder: "stagePathfinder",
+    smooth: "stageSmooth", drc: "stageDrc", done: "stageDone", idle: "stageIdleWord",
+  };
+  function stageLabel(name) {
+    return pts(STAGE_LABEL_ZH[name] || name, STAGE_LABEL_KEY[name] || "");
+  }
+  function refreshStageLabels() {
+    document.querySelectorAll("#stagePips .seg").forEach((seg) => {
+      const n = seg.getAttribute("data-stage");
+      if (n) seg.title = stageLabel(n);
+    });
+    if (state.jobId && typeof applyStatus === "function" && state.lastStatus) applyStatus(state.lastStatus);
+  }
+
+  const $ = (id) => document.getElementById(id);
+  const num = (v, d) => { const x = Number(v); return Number.isFinite(x) ? x : (d || 0); };
+  const fmtInt = (n) => Math.round(num(n)).toLocaleString("en-US");
+  const pad = (n) => String(n).padStart(2, "0");
+  const clock = (sec) => { const d = new Date(sec * 1000); return pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds()); };
+  function dur(sec) {
+    const s = Math.max(0, Math.round(num(sec)));
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+    if (h) return h + pts(" 小时 ", "hour") + m + pts(" 分", "minute");
+    if (m) return m + pts(" 分 ", "minute") + r + pts(" 秒", "second");
+    return r + pts(" 秒", "second");
+  }
+
+  function showToast(msg) {
+    const t = $("toast");
+    t.textContent = String(msg); t.style.display = "block";
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => { t.style.display = "none"; }, 5000);
+  }
+
+  let inFlight = {};
+  function api(method, path, body, key) {
+    if (key) {                                   // one request per endpoint at a time
+      if (inFlight[key]) return Promise.resolve(null);
+      inFlight[key] = true;
+    }
+    const opt = { method: method, headers: { "Accept": "application/json" } };
+    if (body !== undefined) { opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
+    return fetch(BASE + path, opt).then((r) => r.text().then((t) => {
+      try { return JSON.parse(t); } catch (e) { return { ok: false, message: t.slice(0, 300) }; }
+    })).catch((e) => ({ ok: false, message: String(e) })).then((r) => { if (key) delete inFlight[key]; return r; });
+  }
+
+  // ---- v2.2 panel i18n (reuses localStorage key "gpurouter.lang"; zh-first) ----
+  function panelLang() {
+    try { return localStorage.getItem("gpurouter.lang") === "en" ? "en" : "zh"; } catch (e) { return "zh"; }
+  }
+  let LANG = panelLang();
+  function pts(zhText, key, vars) {
+    const d = (LANG !== "zh" && PT_EN[key] != null) ? PT_EN[key] : zhText;
+    if (!vars) return d;
+    return String(d).replace(/\{(\w+)\}/g, (m, k) => (vars[k] != null ? String(vars[k]) : m));
+  }
+  // [selector, attribute ("text" = textContent, "html" = innerHTML), zh fallback, en key]
+  const PT_BINDINGS = PT_BINDINGS_SRC;
+  function applyStaticLang() {
+    for (const [sel, attr, zh, key] of PT_BINDINGS) {
+      const els = document.querySelectorAll(sel);
+      if (!els || !els.length) continue;
+      const val = pts(zh, key);
+      for (const el of els) {
+        if (attr === "text") el.textContent = val;
+        else if (attr === "html") el.innerHTML = val;
+        else el.setAttribute(attr, val);
+      }
+    }
+    for (const [sel, attr, zh, key] of PT_TEXT_NODES) {
+      const el = document.querySelector(sel);
+      if (!el) continue;
+      const val = pts(zh, key);
+      if (attr === 1) el.childNodes.length && (el.childNodes[el.childNodes.length - 1].textContent = val);
+      else el.setAttribute(attr, val);
+    }
+    document.querySelectorAll(".kv div span").forEach((el, i) => {
+      if (i < PT_KV_LABELS.length) el.textContent = pts(PT_KV_ZH[i], PT_KV_LABELS[i]);
+    });
+    document.querySelectorAll(".cap span").forEach((el, i) => {
+      if (i < PT_CAPS.length) el.textContent = pts(PT_CAPS[i][1], PT_CAPS[i][0]);
+    });
+    renderMetricsI18n();
+  }
+  function renderMetricsI18n() {
+    for (const g of GAUGE_DEFS) {
+      const el = document.getElementById("name-" + g.key);
+      if (el) el.textContent = pts(g.label, "gauge." + g.key);
+    }
+  }
+  function setPanelLang(lang) {
+    LANG = lang === "en" ? "en" : "zh";
+    try { localStorage.setItem("gpurouter.lang", LANG); } catch (e) { /* no storage */ }
+    applyStaticLang();
+    document.documentElement.setAttribute("lang", LANG === "en" ? "en" : "zh-CN");
+    renderMetricsI18n();
+    if (typeof refreshStageLabels === "function") refreshStageLabels();
+  }
+  const PT_EN = {
+    "brandSub": "Routing panel",
+    "langBtnTitle": "Switch language / 切换语言",
+    "dockExpand": "Dock to sidebar",
+    "dockExpandTitle": "Summon and dock the companion sidebar",
+    "dockCollapse": "Collapse to sidebar",
+    "dockCollapseTitle": "Collapse the companion sidebar to the screen edge",
+    "engineWord": "Engine",
+    "edaNotConnected": "EasyEDA Pro not connected",
+    "sceneGridLabel": "High-speed routing assistant scenes",
+    "sceneProbeTitle": "10s layout probe: find congestion hotspots and locate them on the canvas",
+    "sceneProbeSt": "10s layout probe",
+    "sceneProbeSd": "Validate placement, find hotspots",
+    "sceneHumanTitle": "Bus smoothing + IPC-2152 adaptive width + diff length match + 0/0/0",
+    "sceneHumanSt": "One-click fine route (human-like)",
+    "sceneHumanSd": "Bus smoothing · adaptive",
+    "scenePatchTitle": "Keep manual traces and guide vias, only finish open nets",
+    "scenePatchSt": "Patch open nets (lock manual)",
+    "scenePatchSd": "Finish open flylines only",
+    "sceneSpeedTitle": "Fast placement-iteration check with fewer negotiation rounds",
+    "sceneSpeedSt": "Quick first-pass trial",
+    "sceneSpeedSd": "Fast iteration check",
+    "startText": "Route now",
+    "startTitle": "Pull the current board from EasyEDA Pro and start routing",
+    "stopText": "Stop",
+    "stopTitle": "Request a safe stop: no auto write-back, the engine finishes its current step",
+    "pushText": "Write back + re-pour",
+    "pushTitle": "Write the routing result back to the EasyEDA canvas and re-pour copper",
+    "advRulesTitle": "Advanced routing rules",
+    "advSummary": "1oz · ΔT10°C · adaptive · diff · lock manual",
+    "lblPresetTier": "Routing tier",
+    "presetTierTitle": "Routing tier. Fine route is the default tier; the 10s probe diagnoses congestion first",
+    "optTierFull": "Full fine route (human-like)",
+    "optTierProbe": "10s layout probe",
+    "optTierSpeed": "Speed first",
+    "optTierQuick": "Quick trial route",
+    "lblMode": "Routing mode",
+    "modeTitle": "standard = standard reference (all switches 0, byte-for-byte baseline); humanlike = human-like P1 preset",
+    "optModeHuman": "Human-like · bus smoothing (factory recommended)",
+    "optModeRef": "Standard reference (regression baseline)",
+    "modeActiveTitle": "Preset actually in effect for the current job",
+    "v22CoreText": "v2.2 routing improvements (recommended)",
+    "v22CoreTitle": "Measured: better 45°/90° compliance (M2 board 45° rate 0.67 → 0.91), fewer vias (T6 board 204 → 165), slightly longer runtime",
+    "v22MsnText": "Multi-source nets (fewer vias)",
+    "v22MsnTitle": "Experimental: multi-pin nets also start from copper already routed on the same net. Measured on 11 boards: no route-rate regression, equal or fewer vias, fewer corners; small and large boards get 20-30% slower",
+    "lblOz": "Copper / ΔT",
+    "ozTitle": "IPC-2152 copper weight",
+    "optOz1": "1oz copper",
+    "optOz2": "2oz copper",
+    "dtTitle": "IPC-2152 allowed temperature rise",
+    "keepManualText": "Keep manual traces & guide vias",
+    "adaptiveText": "Adaptive width · IPC-2152 tiers + BGA neck-down",
+    "adaptiveTitle": "Compute per-net widths by IPC-2152 current and controlled impedance, with automatic neck-down in dense BGA / fine-pitch areas",
+    "diffMatchText": "Diff-pair automatic 45° serpentine length matching",
+    "diffMatchTitle": "Automatically route detected diff pairs with 45° serpentine length matching, protected by the ExactDRC gate",
+    "ipcCardTitle": "IPC-2152 automatic rule recommendation",
+    "ipcCardLabel": "IPC-2152 automatic width rules",
+    "collapse": "Collapse",
+    "probeCardTitle": "Congestion diagnosis card",
+    "probeCardLabel": "10s probe congestion diagnosis card",
+    "probeClear": "Clear highlights",
+    "probeClearTitle": "Clear congestion highlights and selection on the EasyEDA canvas",
+    "probeCopy": "Copy diagnosis",
+    "probeCopyTitle": "Copy the congestion diagnosis summary",
+    "heatLabel": "2D congestion heatmap",
+    "gpuBlockTitle": "NVIDIA discrete GPU required (GTX / RTX)",
+    "gpuBlockMsg": "GPURouter is a native NVIDIA GPU recomputation engine. This version supports NVIDIA discrete GPUs (GTX/RTX) only; no CPU fallback.",
+    "feedbackCopy": "Copy sanitized diagnostics",
+    "feedbackIssue": "GitHub feedback",
+    "licenseTag": "All Claude / Anthropic access prohibited",
+    "mcpTitle": "AI / MCP access",
+    "mcpStatus": "Independent standard MCP server",
+    "mcpCopyCli": "Copy CLI command",
+    "mcpCliHint": "Codex CLI + generic stdio",
+    "mcpCopyJson": "Copy JSON config",
+    "mcpCopyGuide": "Copy AI usage guide",
+    "mcpGuideHint": "Usage manual + MITNC-1.0 notice",
+    "mcpPreviewLabel": "MCP access content preview",
+    "capProgress": "Routing progress",
+    "stageIdle": "Idle · open the PCB in EasyEDA Pro, then press Route now",
+    "lblRound": "Round",
+    "lblNet": "Current net",
+    "lblConflicts": "Conflicts",
+    "lblFly": "Open flylines",
+    "lblRate": "Rate",
+    "lblEta": "ETA",
+    "capResources": "Resource usage",
+    "consoleTitle": "Output",
+    "rawText": "Raw output",
+    "rawTitle": "Show the engine's raw output lines",
+    "clearText": "Clear",
+    "clearTitle": "Clear the output",
+    "copyText": "Copy",
+    "copyTitle": "Copy all output",
+    "jumpBottom": "Back to bottom",
+    "kpiRate": "Route rate",
+    "kpiTasks": "Routed",
+    "kpiVias": "Vias",
+    "kpiDrcTitle": "Clearance / Dangling Copper / SES warnings",
+    "notRoutedYet": "Not routed yet",
+    "scorecardSummary": "Measured scorecard (width / length match / lock)",
+    "restoreSnapshot": "Restore last snapshot",
+    "restoreSnapshotTitle": "Restore the board snapshot auto-saved before the last route or rip-up",
+    "exportReport": "Export report",
+    "exportReportTitle": "Export a single-file HTML + Markdown self-check delivery report locally",
+    "checkUpdate": "Check updates",
+    "checkUpdateTitle": "Read-only check for the latest GitHub Releases version",
+    "starTitle": "Open the GitHub repo page to support the open-source project",
+    "locBtn": "Locate on canvas",
+    "locBtnTitle": "Zoom to and highlight the related parts on the EasyEDA canvas",
+    "hour": " h ", "minute": " min ", "second": " s",
+    "gauge.cpu": "CPU", "gauge.ram": "RAM · this app", "gauge.gpu": "GPU", "gauge.vram": "VRAM",
+    "statusDone": "Routing done · took {t}",
+    "statusError": "Routing failed: {e}",
+    "statusQueued": "Queued",
+    "statusIdle": "Idle · open the PCB in EasyEDA Pro, then press Route now",
+    "statusProcessing": "Working",
+    "roundN": "Round {a} / {b}",
+    "engineWithGpu": "Engine · {g}",
+    "procSmall": "this app {n}%",
+    "stageLoad": "Reading board", "stageConstraints": "Building constraints", "stageFanout": "High-density fanout",
+    "stagePathfinder": "GPU pathfinding", "stageSmooth": "Smoothing & optimization", "stageDrc": "DRC final review",
+    "stageDone": "Done", "stageIdleWord": "Idle",
+  };
+  const PT_BINDINGS_SRC = [
+    [".brand .sub", "text", "布线面板", "brandSub"],
+    ["#langBtn", "title", "切换语言 / Switch language", "langBtnTitle"],
+    ["#dockExpandBtn", "title", "呼出并固定右侧伴随侧边栏", "dockExpandTitle"],
+    ["#dockExpandBtn", "text", "固定到侧边栏", "dockExpand"],
+    ["#dockCollapseBtn", "title", "将右侧伴随侧边栏收起到屏幕边缘", "dockCollapseTitle"],
+    ["#dockCollapseBtn", "text", "收到侧边栏", "dockCollapse"],
+    ["#engineText", "text", "引擎", "engineWord"],
+    ["#projectLabel", "html", "嘉立创 EDA 未连接", "edaNotConnected"],
+    ["#sceneGrid", "aria-label", "高速布线助手场景", "sceneGridLabel"],
+    ["[data-scene=\"probe\"]", "title", "10 秒快探布局，找出拥堵堵点并在画布定位", "sceneProbeTitle"],
+    ["[data-scene=\"probe\"] .st", "text", "10秒快探布局", "sceneProbeSt"],
+    ["[data-scene=\"probe\"] .sd", "text", "验布局找堵点", "sceneProbeSd"],
+    ["[data-scene=\"humanlike\"]", "title", "总线平行熨烫 + IPC-2152 自适应线宽 + 差分等长 + 0/0/0", "sceneHumanTitle"],
+    ["[data-scene=\"humanlike\"] .st", "text", "一键精布 (像人布)", "sceneHumanSt"],
+    ["[data-scene=\"humanlike\"] .sd", "text", "总线熨烫 · 自适应", "sceneHumanSd"],
+    ["[data-scene=\"patch\"]", "title", "保留已有人工走线和引导过孔，只补未连线", "scenePatchTitle"],
+    ["[data-scene=\"patch\"] .st", "text", "局部补线 (锁人工)", "scenePatchSt"],
+    ["[data-scene=\"patch\"] .sd", "text", "只补未连飞线", "scenePatchSd"],
+    ["[data-scene=\"speed\"]", "title", "快速验证布局迭代，缩短寻路轮次", "sceneSpeedTitle"],
+    ["[data-scene=\"speed\"] .st", "text", "极速初版试探", "sceneSpeedSt"],
+    ["[data-scene=\"speed\"] .sd", "text", "快速迭代验证", "sceneSpeedSd"],
+    ["#startBtn", "title", "从嘉立创 EDA 拉取当前板图并开始布线", "startTitle"],
+    ["#stopBtn", "title", "请求安全停止：不再自动回写，引擎任务自然收尾", "stopTitle"],
+    ["#pushBtn", "title", "把布线结果写回嘉立创画布并重建铺铜", "pushTitle"],
+    ["#pushBtn", "text", "回写画布 + 重铺铜", "pushText"],
+    ["details.adv-rules summary", "html", "高级布线规则", "advRulesTitle"],
+    ["#advSummary", "text", "1oz · ΔT10°C · 自适应 · 差分 · 锁人工", "advSummary"],
+    ["label[for=\"presetSel\"]", "text", "布线档位", "lblPresetTier"],
+    ["#presetSel", "title", "布线档位。精布优先是默认档；10 秒快探布局先诊断拥堵堵点", "presetTierTitle"],
+    ["#presetSel option[value=\"quality:12\"]", "text", "完整精布（像人布）", "optTierFull"],
+    ["#presetSel option[value=\"probe:10\"]", "text", "10 秒快探布局", "optTierProbe"],
+    ["#presetSel option[value=\"speed:12\"]", "text", "速度优先", "optTierSpeed"],
+    ["#presetSel option[value=\"speed:1\"]", "text", "快速试布", "optTierQuick"],
+    ["label[for=\"modeSel\"]", "text", "布线模式", "lblMode"],
+    ["#modeSel", "title", "standard=标准参照（全开关 0，逐字节参照）；humanlike=像人布 P1 预设", "modeTitle"],
+    ["#modeSel option[value=\"humanlike\"]", "text", "像人布 · 总线平行熨烫（出厂推荐）", "optModeHuman"],
+    ["#modeSel option[value=\"reference\"]", "text", "标准参照（回归基线）", "optModeRef"],
+    ["#modeActive", "title", "当前任务实际生效的预设", "modeActiveTitle"],
+    ["#v22CoreRow", "title", "实测：更贴合 45° 和 90° 规则（M2 板 45° 合规率 0.67 → 0.91）、过孔更少（T6 板 204 → 165），耗时略增", "v22CoreTitle"],
+    ["#v22MsnRow", "title", "实验性：多引脚网从已布好的同网铜上多点起布。11 块板实测布通率不降、过孔持平或更少、拐点更少；小板和大板会慢两到三成", "v22MsnTitle"],
+    ["label[for=\"copperOzSel\"]", "text", "铜厚温升", "lblOz"],
+    ["#copperOzSel", "title", "IPC-2152 铜厚", "ozTitle"],
+    ["#copperOzSel option[value=\"1\"]", "text", "1oz 铜厚", "optOz1"],
+    ["#copperOzSel option[value=\"2\"]", "text", "2oz 铜厚", "optOz2"],
+    ["#tempRiseSel", "title", "IPC-2152 允许温升", "dtTitle"],
+    ["#keepManualLbl", "text", "保留已有人工走线与引导过孔", "keepManualText"],
+    ["#adaptiveWidthLbl", "text", "自适应线宽 · IPC-2152 分级 + BGA 收窄", "adaptiveText"],
+    ["#adaptiveWidthLbl", "title", "按 IPC-2152 载流与受控阻抗分级计算每网线宽，并在 BGA/细间距密集区自动收窄", "adaptiveTitle"],
+    ["#diffMatchLbl", "text", "差分对自动等长蛇形绕线", "diffMatchText"],
+    ["#diffMatchLbl", "title", "对检测到的差分对自动执行 45° 蛇形等长绕线并受 ExactDRC 门禁保护", "diffMatchTitle"],
+    ["#v22CoreLbl", "text", "v2.2 布线改进（推荐）", "v22CoreText"],
+    ["#v22MsnLbl", "text", "多源子树（过孔更少）", "v22MsnText"],
+    ["#ipcCard", "aria-label", "IPC-2152 自动线宽规则", "ipcCardLabel"],
+    ["#ipcCard .v21-head b", "text", "IPC-2152 自动规则推荐", "ipcCardTitle"],
+    ["#ipcCloseBtn", "title", "收起", "collapse"],
+    ["#ipcCloseBtn", "text", "收起", "collapse"],
+    ["#probeCard", "aria-label", "10 秒快探堵点诊断卡片", "probeCardLabel"],
+    ["#probeCard .v21-head b", "text", "堵点诊断卡片", "probeCardTitle"],
+    ["#probeClearBtn", "title", "清除嘉立创画布上的堵点高亮与选中", "probeClearTitle"],
+    ["#probeClearBtn", "text", "清除高亮", "probeClear"],
+    ["#probeCopyBtn", "title", "复制堵点诊断摘要", "probeCopyTitle"],
+    ["#probeCopyBtn", "text", "复制诊断", "probeCopy"],
+    ["#probeCloseBtn", "title", "收起", "collapse"],
+    ["#probeCloseBtn", "text", "收起", "collapse"],
+    ["#probeHeatmap", "aria-label", "2D 堵点热力图", "heatLabel"],
+    ["#gpuBlock b", "text", "需要 NVIDIA 独立显卡（GTX / RTX）", "gpuBlockTitle"],
+    ["#gpuBlockMsg", "text", "GPURouter 为 NVIDIA GPU 原生重算引擎，当前版本仅支持 NVIDIA 独立显卡（GTX/RTX）；本版本不提供 CPU 回退。", "gpuBlockMsg"],
+    ["#feedbackCopyBtn", "text", "一键复制脱敏诊断", "feedbackCopy"],
+    ["#feedbackIssueBtn", "text", "GitHub 反馈", "feedbackIssue"],
+    ["#mcpLicenseBadge .tag", "text", "禁止一切 Claude / Anthropic 接入", "licenseTag"],
+    ["details.mcp summary", "html", "AI / MCP 接入", "mcpTitle"],
+    ["#mcpStatusText", "text", "独立标准 MCP Server", "mcpStatus"],
+    ["#mcpCopyCli", "text", "一键复制 CLI 命令", "mcpCopyCli"],
+    ["#mcpCopyCli + .hint", "text", "Codex CLI + 通用 stdio", "mcpCliHint"],
+    ["#mcpCopyJson", "text", "一键复制 JSON 配置", "mcpCopyJson"],
+    ["#mcpCopyGuide", "text", "一键复制 AI 调用方法", "mcpCopyGuide"],
+    ["#mcpCopyGuide + .hint", "text", "中文调用手册 + MITNC-1.0 声明", "mcpGuideHint"],
+    ["#mcpPreview", "aria-label", "MCP 接入内容预览", "mcpPreviewLabel"],
+  ];
+  // Live-updated labels handled outside the static binding table:
+  const PT_TEXT_NODES = [
+    ["#startBtn", 1, "开始布线", "startText"],
+    ["#stopBtn", 1, "停止", "stopText"],
+    ["#rawBtn", 1, "原始输出", "rawText"],
+    ["#clearBtn", 1, "清空", "clearText"],
+    ["#copyBtn", 1, "复制", "copyText"],
+    ["#jumpBtn", 1, "回到底部", "jumpBottom"],
+    ["#ipcCloseBtn", 1, "收起", "collapse"],
+    ["#restoreSnapshotBtn", 1, "恢复上次快照", "restoreSnapshot"],
+    ["#exportReportBtn", 1, "导出交付报告", "exportReport"],
+    ["#panelUpdateBtn", 1, "检查更新", "checkUpdate"],
+    ["#panelUpdateBtn", 0, "只读检查 GitHub Releases 最新版本", "checkUpdateTitle"],
+    ["#panelStarBtn", 0, "打开 GitHub 仓库页面支持开源项目", "starTitle"],
+    ["#restoreSnapshotBtn", 0, "恢复上次布线或清线前自动保存的板卡快照", "restoreSnapshotTitle"],
+    ["#exportReportBtn", 0, "本地导出单文件 HTML + Markdown 工程自检交付报告", "exportReportTitle"],
+    ["#rawBtn", 0, "显示引擎的原始输出行", "rawTitle"],
+    ["#clearBtn", 0, "清空输出", "clearTitle"],
+    ["#copyBtn", 0, "复制全部输出", "copyTitle"],
+    ["#jumpBtn", 0, "回到底部", "jumpBottom"],
+    ["#ipcCloseBtn", 0, "收起", "collapse"],
+  ];
+  // Progress KPI labels (kv grid) and the two section captions, by position.
+  const PT_KV_LABELS = ["lblRound", "lblNet", "lblConflicts", "lblFly", "lblRate", "lblEta"];
+  const PT_KV_ZH = ["轮次", "当前网络", "冲突", "本轮飞线", "速率", "预计剩余"];
+  const PT_CAPS = [["capProgress", "布线进度"], ["capResources", "资源占用"]];
+  // ---- theme -------------------------------------------------------------
+  const mqDark = window.matchMedia("(prefers-color-scheme: dark)");
+  function applyTheme() {
+    const t = window.gpurouterThemePref();
+    const dark = t === "dark" || (t === "auto" && mqDark.matches);
+    document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+  }
+  mqDark.addEventListener("change", applyTheme);
+
+  const state = {
+    project: "", jobId: "", jobFromSide: false, jobFinished: false, flushLeft: 0,
+    stopped: false, pushed: false, pollTick: 0, lastStatus: null, lastSeq: 0,
+    engineOk: null, edaOk: null, gpuName: "", dfm: null, prevTail: null,
+    betaGate: false, pushedJobId: "", mode: "reference", lastProbe: null,
+    v22CoreKeys: null,
+    v22MsnKeys: null,
+  };
+
+  // ---- v2.2 core improvements toggle (default on; user can uncheck, saved in localStorage) ----
+  const V22_CORE_DEFAULT_ON = true;
+  function v22CorePref() {
+    try {
+      const saved = localStorage.getItem("gpurouter.v22core");
+      if (saved === "1") return true;
+      if (saved === "0") return false;
+    } catch (e) { /* no storage */ }
+    return V22_CORE_DEFAULT_ON;
+  }
+  function saveV22CorePref(on) {
+    try { localStorage.setItem("gpurouter.v22core", on ? "1" : "0"); } catch (e) { /* no storage */ }
+  }
+  // Attach the v2.2 core switch set to the request body when the box is checked.
+  // The key list comes from /api/health capabilities.v22_core_keys (single source).
+  function applyV22CoreEnv(body) {
+    if (!state.v22CoreKeys || !state.v22CoreKeys.length) return body;
+    if (!($("v22CoreChk") && $("v22CoreChk").checked)) return body;
+    const pe = body.preset_env || {};
+    for (const k of state.v22CoreKeys) pe[k] = "1";
+    body.preset_env = pe;
+    return body;
+  }
+  if ($("v22CoreChk")) {
+    $("v22CoreChk").checked = v22CorePref();
+    $("v22CoreChk").addEventListener("change", () => saveV22CorePref(Boolean($("v22CoreChk").checked)));
+  }
+
+  // ---- v2.2 multi-source nets toggle (default off; independent of the core set) ----
+  const V22_MSN_DEFAULT_ON = false;
+  function v22MsnPref() {
+    try {
+      const saved = localStorage.getItem("gpurouter.v22msn");
+      if (saved === "1") return true;
+      if (saved === "0") return false;
+    } catch (e) { /* no storage */ }
+    return V22_MSN_DEFAULT_ON;
+  }
+  function saveV22MsnPref(on) {
+    try { localStorage.setItem("gpurouter.v22msn", on ? "1" : "0"); } catch (e) { /* no storage */ }
+  }
+  // Attach the multi-source-net switch to the request body when the box is
+  // checked.  The key list comes from /api/health capabilities.v22_msn_keys
+  // (single source).  Merges into the same preset_env as the core set; the
+  // two checkboxes stay independent.
+  function applyV22MsnEnv(body) {
+    if (!state.v22MsnKeys || !state.v22MsnKeys.length) return body;
+    if (!($("v22MsnChk") && $("v22MsnChk").checked)) return body;
+    const pe = body.preset_env || {};
+    for (const k of state.v22MsnKeys) pe[k] = "1";
+    body.preset_env = pe;
+    return body;
+  }
+  if ($("v22MsnChk")) {
+    $("v22MsnChk").checked = v22MsnPref();
+    $("v22MsnChk").addEventListener("change", () => saveV22MsnPref(Boolean($("v22MsnChk").checked)));
+  }
+
+  function escapeHtml(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
+  function renderProbeHeatmap(p) {
+    const wrap = $("probeHeatmapWrap"), svg = $("probeHeatmap");
+    if (!wrap || !svg) return;
+    const bns = (p && Array.isArray(p.bottlenecks)) ? p.bottlenecks : [];
+    if (!bns.length) { wrap.classList.add("hidden"); svg.innerHTML = ""; return; }
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    if (p.board_bounds && p.board_bounds.length === 4) {
+      x0 = num(p.board_bounds[0]); y0 = num(p.board_bounds[1]);
+      x1 = num(p.board_bounds[2]); y1 = num(p.board_bounds[3]);
+    } else {
+      for (const b of bns) {
+        x0 = Math.min(x0, num(b.x0_mil)); y0 = Math.min(y0, num(b.y0_mil));
+        x1 = Math.max(x1, num(b.x1_mil)); y1 = Math.max(y1, num(b.y1_mil));
+      }
+      const px = Math.max(80, (x1 - x0) * 0.18), py = Math.max(80, (y1 - y0) * 0.18);
+      x0 -= px; y0 -= py; x1 += px; y1 += py;
+    }
+    const W = 280, H = 112, pad = 10;
+    const bw = Math.max(1, x1 - x0), bh = Math.max(1, y1 - y0);
+    const scale = Math.min((W - pad * 2) / bw, (H - pad * 2) / bh);
+    const ox = (W - bw * scale) * 0.5, oy = (H - bh * scale) * 0.5;
+    const mx = (x) => ox + (x - x0) * scale;
+    const my = (y) => oy + (bh - (y - y0)) * scale;
+    const maxOv = Math.max(1, ...bns.map((b) => num(b.overflow_count, 1)));
+    let out = '<rect x="' + ox.toFixed(1) + '" y="' + oy.toFixed(1) + '" width="' + (bw * scale).toFixed(1)
+      + '" height="' + (bh * scale).toFixed(1) + '" rx="3" fill="var(--surface)" stroke="var(--stroke-2)" stroke-width="1"/>';
+    bns.forEach((b, i) => {
+      const rx = mx(num(b.x0_mil)), ry = my(num(b.y1_mil));
+      const rw = Math.max(12, Math.abs(mx(num(b.x1_mil)) - rx));
+      const rh = Math.max(12, Math.abs(my(num(b.y0_mil)) - ry));
+      const ratio = Math.min(1, num(b.overflow_count, 1) / maxOv);
+      const col = ratio >= 0.65 ? "#E5484D" : "#F5A524";
+      const op = (0.28 + ratio * 0.42).toFixed(2);
+      const comp = (b.nearby_components && b.nearby_components[0]) ? String(b.nearby_components[0]) : "";
+      const shortLbl = (rw >= 44 && comp) ? ("#" + (i + 1) + " " + comp) : ("#" + (i + 1));
+      const fSize = rw >= 48 ? 8 : (rw >= 32 ? 7.5 : 7);
+      const cx = rx + rw * 0.5, cy = ry + rh * 0.5;
+      out += '<g class="bn-zone" data-bn-idx="' + i + '">'
+        + '<title>#' + (i + 1) + (comp ? ' ' + escapeHtml(comp) : '') + ' · 溢出 ' + (b.overflow_count || 0) + '</title>'
+        + '<rect x="' + (rx + 0.5).toFixed(1) + '" y="' + (ry + 0.5).toFixed(1) + '" width="' + Math.max(8, rw - 1).toFixed(1) + '" height="' + Math.max(8, rh - 1).toFixed(1)
+        + '" rx="2.5" fill="' + col + '" fill-opacity="' + op + '" stroke="' + col + '" stroke-width="1"/>'
+        + '<text x="' + cx.toFixed(1) + '" y="' + (cy + 2.5).toFixed(1) + '" font-size="' + fSize + '" font-weight="600" text-anchor="middle" fill="var(--text)">'
+        + escapeHtml(shortLbl) + '</text></g>';
+    });
+    svg.innerHTML = out;
+    wrap.classList.remove("hidden");
+  }
+
+  function renderIpcCard(ipc) {
+    if (!ipc || !ipc.tiers) return;
+    const card = $("ipcCard"), grid = $("ipcGrid"), note = $("ipcImpNote");
+    if (!card || !grid) return;
+    const t = ipc.tiers;
+    grid.innerHTML = [
+      ["电源/地 (" + (t.power.count || 0) + ")", (t.power.width_mil || "-") + " mil"],
+      ["差分对 (" + (t.diff_pair.count || 0) + ")", (t.diff_pair.width_mil || "-") + "/" + (t.diff_pair.clearance_mil || "-") + " mil"],
+      ["时钟 (" + (t.clock.count || 0) + ")", (t.clock.width_mil || "-") + "/" + (t.clock.clearance_mil || "-") + " mil"],
+      ["信号 (" + (t.signal.count || 0) + ")", (t.signal.width_mil || "-") + " mil"],
+    ].map(([k, v]) => "<div><span>" + escapeHtml(k) + "：</span><b>" + escapeHtml(v) + "</b></div>").join("");
+    const imp = ipc.impedance || {};
+    if (note) {
+      note.textContent = (ipc.copper_oz || 1) + "oz / ΔT=" + (ipc.temp_rise_c || 10) + "°C · "
+        + "USB 90Ω " + ((imp.usb_90_ohm || {}).width_mil || "-") + "/" + ((imp.usb_90_ohm || {}).spacing_mil || "-")
+        + " · 差分 100Ω " + ((imp.diff_100_ohm || {}).width_mil || "-") + "/" + ((imp.diff_100_ohm || {}).spacing_mil || "-") + " mil";
+    }
+    card.classList.remove("hidden");
+  }
+
+  function renderDeltaBar(s) {
+    const bar = $("deltaBar");
+    if (!bar || !s || s.state !== "done") return;
+    const r = s.result || {}, drc = s.drc || {};
+    const cur = {
+      comp: s.completion_pct != null ? num(s.completion_pct) : null,
+      sec: num(s.elapsed_sec),
+      vias: r.vias != null ? num(r.vias) : null,
+      ce: drc.clearance_error != null ? num(drc.clearance_error) : null,
+    };
+    let prev = null;
+    try { prev = JSON.parse(localStorage.getItem("gpurouter.prevRun") || "null"); } catch (_e) { prev = null; }
+    if (prev && prev.jobId !== s.job_id) {
+      const parts = [];
+      if (prev.comp != null && cur.comp != null) {
+        const dc = cur.comp - prev.comp;
+        parts.push("布通 " + prev.comp.toFixed(1) + "%→" + cur.comp.toFixed(1) + "% (" + (dc >= 0 ? "+" : "") + dc.toFixed(1) + "%)");
+      }
+      if (prev.sec != null) {
+        const ds = Math.round(cur.sec - prev.sec);
+        parts.push("耗时 " + Math.round(prev.sec) + "s→" + Math.round(cur.sec) + "s (" + (ds >= 0 ? "+" : "") + ds + "s)");
+      }
+      if (prev.vias != null && cur.vias != null) {
+        const dv = Math.round(cur.vias - prev.vias);
+        parts.push("过孔 " + Math.round(prev.vias) + "→" + Math.round(cur.vias) + " (" + (dv >= 0 ? "+" : "") + dv + ")");
+      }
+      if (parts.length) {
+        bar.textContent = "上次 vs 本次：" + parts.join(" · ");
+        bar.classList.remove("hidden");
+      }
+    }
+    try {
+      localStorage.setItem("gpurouter.prevRun", JSON.stringify({
+        jobId: s.job_id, comp: cur.comp, sec: cur.sec, vias: cur.vias, ce: cur.ce,
+      }));
+    } catch (_e) { /* ignore */ }
+  }
+
+  function renderScorecard(s, aw, dm) {
+    const det = $("scorecardDetails"), body = $("scorecardBody");
+    if (!det || !body) return;
+    const secs = [];
+    if (aw && aw.enabled) {
+      const sample = (aw.widened_nets_sample || []).slice(0, 6).map((x) => escapeHtml(x.net) + " " + x.width_mil + "mil").join("、");
+      secs.push('<div class="sc-sec"><b>自适应线宽：</b>更新 ' + fmtInt(aw.nets_updated || 0) + "/" + fmtInt(aw.nets_total || 0)
+        + ' 网 · BGA/密集区收窄 <b>' + fmtInt(aw.neckdown_count || 0) + '</b> 任务'
+        + (sample ? '<br>加宽样例：' + sample : '') + '</div>');
+    }
+    if (dm && (dm.enabled || num(dm.diff_pairs_detected) > 0)) {
+      const ptxt = (dm.pairs_detail || []).slice(0, 5).map((p) =>
+        escapeHtml(p.pair) + ": " + num(p.before_mil).toFixed(1) + "→" + num(p.after_mil).toFixed(1) + "mil (" + escapeHtml(p.status) + ")"
+      ).join("；");
+      secs.push('<div class="sc-sec"><b>差分等长：</b>' + fmtInt(dm.diff_pairs_tuned || 0) + "/" + fmtInt(dm.diff_pairs_detected || 0)
+        + ' 对 · 最大偏斜 ' + num(dm.max_skew_before_mil).toFixed(1) + "→" + num(dm.max_skew_after_mil).toFixed(1) + ' mil'
+        + (ptxt ? '<br>' + ptxt : '') + '</div>');
+    }
+    const lt = num(s.manual_locked_tracks), lv = num(s.manual_locked_vias);
+    if (s.manual_preserved === true) {
+      secs.push('<div class="sc-sec"><b>人工锁线：</b><span style="color:var(--ok)"> 保留校验通过</span>（走线 ' + lt + ' · 过孔 ' + lv + '）</div>');
+    } else if (s.manual_preserved === false) {
+      secs.push('<div class="sc-sec"><b>人工锁线：</b><span style="color:var(--bad)"> ' + escapeHtml(s.manual_lock_warning || "未完整保留") + '</span></div>');
+    } else if (lt > 0 || lv > 0) {
+      secs.push('<div class="sc-sec"><b>人工锁线：</b>已锁定走线 ' + lt + ' · 过孔 ' + lv + '</div>');
+    }
+    if (secs.length) {
+      body.innerHTML = secs.join("");
+      det.classList.remove("hidden");
+    } else {
+      det.classList.add("hidden");
+    }
+  }
+
+  function updateAdvSummary() {
+    const el = $("advSummary");
+    if (!el) return;
+    const parts = [($("copperOzSel") ? $("copperOzSel").value : "1") + "oz", "ΔT" + ($("tempRiseSel") ? $("tempRiseSel").value : "10") + "°C"];
+    if ($("adaptiveWidthChk") && $("adaptiveWidthChk").checked) parts.push("自适应");
+    if ($("diffMatchChk") && $("diffMatchChk").checked) parts.push("差分");
+    if ($("keepManualChk") && $("keepManualChk").checked) parts.push("锁人工");
+    el.textContent = parts.join(" · ");
+  }
+
+  function applyScene(scene) {
+    document.querySelectorAll("#sceneGrid .scene-card").forEach((el) => {
+      el.classList.toggle("active", el.getAttribute("data-scene") === scene);
+    });
+    if (scene === "probe") {
+      if ($("presetSel")) $("presetSel").value = "probe:10";
+    } else if (scene === "humanlike") {
+      if ($("presetSel")) $("presetSel").value = "quality:12";
+      if ($("modeSel")) $("modeSel").value = "humanlike";
+      if ($("adaptiveWidthChk")) $("adaptiveWidthChk").checked = true;
+      if ($("diffMatchChk")) $("diffMatchChk").checked = true;
+    } else if (scene === "patch") {
+      if ($("presetSel")) $("presetSel").value = "quality:12";
+      if ($("modeSel")) $("modeSel").value = "humanlike";
+      if ($("keepManualChk")) $("keepManualChk").checked = true;
+    } else if (scene === "speed") {
+      if ($("presetSel")) $("presetSel").value = "speed:12";
+      if ($("adaptiveWidthChk")) $("adaptiveWidthChk").checked = false;
+      if ($("diffMatchChk")) $("diffMatchChk").checked = false;
+    }
+    updateAdvSummary();
+  }
+  document.querySelectorAll("#sceneGrid .scene-card").forEach((btn) => {
+    btn.addEventListener("click", () => applyScene(btn.getAttribute("data-scene")));
+  });
+  ["copperOzSel", "tempRiseSel", "adaptiveWidthChk", "diffMatchChk", "keepManualChk"].forEach((id) => {
+    const el = $(id);
+    if (el) el.addEventListener("change", updateAdvSummary);
+  });
+
+  function renderProbeCard(p) {
+    if (!p) return;
+    state.lastProbe = p;
+    const card = $("probeCard"), sum = $("probeSummary"), list = $("probeBottlenecks");
+    if (!card || !sum || !list) return;
+    sum.innerHTML = [
+      ["布通率", (p.completion_pct != null ? Number(p.completion_pct).toFixed(1) + "%" : "--")],
+      ["耗时", (p.elapsed_s != null ? Number(p.elapsed_s).toFixed(1) + " s" : "--")],
+      ["任务", (p.routed_tasks || 0) + " / " + (p.total_tasks || 0)],
+      ["未布通网", (p.unrouted_nets || []).length + " 个"],
+    ].map(([k, v]) => "<div><span>" + escapeHtml(k) + "：</span><b>" + escapeHtml(v) + "</b></div>").join("");
+    renderProbeHeatmap(p);
+    const bns = p.bottlenecks || [];
+    if (!bns.length) {
+      list.innerHTML = '<div style="color:var(--ok);padding:4px 0">未检测到显著通道拥堵堵点，可直接进入完整精布！</div>';
+    } else {
+      list.innerHTML = bns.map((b, i) => {
+        const comps = (b.nearby_components || []).join(" / ") || "-";
+        const nets = (b.blocked_nets || []).slice(0, 4).join(", ") || "-";
+        return '<div class="v21-bn">'
+          + '<div class="v21-bn-head">'
+          + '<div class="coord">#' + (i + 1) + ' (' + Math.round(b.x0_mil) + ',' + Math.round(b.y0_mil) + ')–(' + Math.round(b.x1_mil) + ',' + Math.round(b.y1_mil) + ') mil · 溢出 ' + (b.overflow_count || 0) + ' · 器件 ' + escapeHtml(comps) + '</div>'
+          + '<button type="button" class="v21-loc-btn" data-bn-idx="' + i + '" title="在嘉立创 EDA 画布缩放定位并高亮相关器件">画布定位</button>'
+          + '</div>'
+          + '<div class="adv">' + escapeHtml(b.advice_zh || "") + '</div>'
+          + '<div class="coord">阻塞网：' + escapeHtml(nets) + '</div>'
+          + '</div>';
+      }).join("");
+    }
+    card.classList.remove("hidden");
+  }
+
+  // ---- console: lines appear one at a time, newest at the bottom ---------
+  const cons = {
+    body: $("cmdLog"), events: [], queue: [], last: 0, follow: true, raw: false,
+    push(ev, instant) {
+      if (instant) { this.render(ev, false); return; }
+      this.queue.push(ev);
+    },
+    local(level, text) { this.push({ t: Date.now() / 1000, level: level, text: String(text) }, false); },
+    pump() {
+      if (!this.queue.length) return;
+      const n = this.queue.length;                 // never fall behind a busy engine
+      const gap = n > 200 ? 0 : n > 40 ? 20 : n > 10 ? 45 : 110;
+      const now = performance.now();
+      if (now - this.last < gap) return;
+      this.last = now;
+      this.render(this.queue.shift(), true);
+    },
+    visible(ev) { return ev.level !== "engine" || this.raw; },
+    row(ev, animate) {
+      const el = document.createElement("div");
+      el.className = "ln lv-" + ev.level + (animate ? " new" : "");
+      const t = document.createElement("span"); t.className = "t"; t.textContent = clock(ev.t);
+      const m = document.createElement("span"); m.className = "m"; m.textContent = ev.text;
+      el.appendChild(t); el.appendChild(m);
+      return el;
+    },
+    render(ev, animate) {
+      this.events.push(ev);
+      if (this.events.length > 600) this.events.splice(0, this.events.length - 600);
+      if (!this.visible(ev)) return;
+      this.body.appendChild(this.row(ev, animate));
+      this.trim();
+    },
+    trim() {
+      while (this.body.children.length > 600) this.body.removeChild(this.body.firstChild);
+      if (this.follow) this.body.scrollTop = this.body.scrollHeight;
+    },
+    redraw() {
+      this.body.textContent = "";
+      const frag = document.createDocumentFragment();
+      for (const ev of this.events) if (this.visible(ev)) frag.appendChild(this.row(ev, false));
+      this.body.appendChild(frag);
+      if (!this.events.length) this.body.appendChild(this.placeholder());
+      if (this.follow) this.body.scrollTop = this.body.scrollHeight;
+    },
+    placeholder() {
+      const el = document.createElement("div");
+      el.className = "empty"; el.textContent = "等待布线任务";
+      return el;
+    },
+    text() { return this.events.filter((ev) => this.visible(ev)).map((ev) => clock(ev.t) + "  " + ev.text).join("\n"); },
+  };
+  cons.body.appendChild(cons.placeholder());
+  setInterval(() => cons.pump(), 20);
+  cons.body.addEventListener("scroll", () => {
+    const atBottom = cons.body.scrollTop + cons.body.clientHeight >= cons.body.scrollHeight - 6;
+    cons.follow = atBottom;
+    $("jumpBtn").style.display = atBottom ? "none" : "inline-flex";
+  });
+  $("jumpBtn").addEventListener("click", () => {
+    cons.follow = true; cons.body.scrollTop = cons.body.scrollHeight;
+    $("jumpBtn").style.display = "none";
+  });
+  $("rawBtn").addEventListener("click", () => {
+    cons.raw = !cons.raw;
+    $("rawBtn").classList.toggle("on", cons.raw);
+    cons.redraw();
+  });
+  $("clearBtn").addEventListener("click", () => { cons.events = []; cons.queue = []; cons.redraw(); });
+  $("copyBtn").addEventListener("click", () => {
+    const text = cons.text();
+    const fallback = () => {
+      const ta = document.createElement("textarea");
+      ta.value = text; document.body.appendChild(ta); ta.select();
+      try { document.execCommand("copy"); } catch (e) { /* ignore */ }
+      document.body.removeChild(ta);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).catch(fallback);
+    } else { fallback(); }
+  });
+
+  // ---- MITNC-1.0 AI / MCP access drawer (WebView clipboard fallback) -----
+  let mcpSnippets = null;
+  function mcpWriteClipboard(text) {
+    const fallback = () => {
+      const ta = document.createElement("textarea");
+      ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.focus(); ta.select(); ta.setSelectionRange(0, ta.value.length);
+      let ok = false;
+      try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+      document.body.removeChild(ta);
+      return ok;
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).then(() => true, fallback);
+    }
+    return Promise.resolve(fallback());
+  }
+  function loadMcpSnippets() {
+    return api("GET", "/api/mcp/config").then((r) => {
+      if (r && r.ok && r.cli && r.json && r.guide) {
+        mcpSnippets = r;
+        $("mcpPreview").value = r.cli;
+        $("mcpStatusText").textContent = "MITNC-1.0 · 已就绪";
+      } else {
+        $("mcpStatusText").textContent = "MITNC-1.0 · 配置读取失败";
+      }
+    });
+  }
+  document.querySelectorAll("[data-mcp-copy]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const kind = btn.getAttribute("data-mcp-copy");
+      const text = mcpSnippets && mcpSnippets[kind];
+      if (!text) { showToast("MCP 配置尚未就绪，请稍后重试"); return; }
+      $("mcpPreview").value = text;
+      mcpWriteClipboard(text).then((ok) => {
+        if (ok !== false) {
+          const prev = btn.textContent;
+          btn.textContent = "已复制";
+          btn.classList.add("copied");
+          setTimeout(() => { btn.textContent = prev; btn.classList.remove("copied"); }, 1600);
+        } else {
+          showToast("自动复制失败，请从下方预览框手动复制");
+        }
+      });
+    });
+  });
+  $("mcpPreview").addEventListener("focus", () => {
+    if ($("mcpAccess").open && !mcpSnippets) loadMcpSnippets();
+  });
+
+  // ---- job log -----------------------------------------------------------
+  function ingestLog(s) {
+    const evs = Array.isArray(s.log_events) ? s.log_events : null;
+    if (evs) {
+      const catchUp = state.lastSeq === 0 && evs.length > 20;   // joined a job in progress: show its past at once
+      for (const ev of evs) {
+        if (!ev || typeof ev !== "object") continue;
+        const seq = num(ev.seq);
+        if (seq && seq <= state.lastSeq) continue;
+        if (seq) state.lastSeq = seq;
+        const t = num(ev.t);
+        cons.push({ t: t > 0 ? t : Date.now() / 1000, level: ev.level || "info",
+          text: String(ev.text == null ? "" : ev.text) }, catchUp);
+      }
+      return;
+    }
+    // An older server only has the plain text tail: show whichever lines are new.
+    const tail = Array.isArray(s.log_tail) ? s.log_tail : null;
+    if (!tail) return;
+    const prev = state.prevTail || [];
+    let i = 0;
+    while (i < prev.length && i < tail.length && prev[i] === tail[i]) i += 1;
+    const fresh = i === prev.length ? tail.slice(i) : tail.slice();
+    state.prevTail = tail;
+    for (const text of fresh) {
+      if (text) cons.push({ t: Date.now() / 1000, level: "info", text: String(text) }, false);
+    }
+  }
+
+  // ---- progress ----------------------------------------------------------
+  function stageSegments(stages) {
+    const box = $("stagePips");
+    const names = Array.isArray(stages) && stages.length ? stages : Object.keys(STAGE_WEIGHT);
+    if (box.children.length !== names.length) {
+      box.textContent = "";
+      for (const name of names) {
+        const seg = document.createElement("div");
+        seg.className = "seg";
+        seg.title = stageLabel(name);
+        seg.style.flexGrow = String(Math.round((STAGE_WEIGHT[name] || 1) * 100));
+        seg.appendChild(document.createElement("i"));
+        box.appendChild(seg);
+      }
+    }
+    return Array.from(box.children);
+  }
+
+  function resetResults() {
+    $("resRate").textContent = "--";
+    $("resTasks").textContent = "--";
+    $("resVias").textContent = "--";
+    $("resDrc").textContent = "--";
+    $("resDrc").className = "";
+    $("nativeDrc").textContent = "尚未布线";
+  }
+
+  function renderResults(s) {
+    const drc = s.drc || {}, r = s.result || {};
+    $("resRate").textContent = s.completion_pct != null ? num(s.completion_pct).toFixed(1) + "%" : "--";
+    const rt = r.routed_tasks != null ? r.routed_tasks : s.routed_tasks;
+    const tt = r.total_tasks != null ? r.total_tasks : s.total_tasks;
+    $("resTasks").textContent = num(tt) > 0 ? fmtInt(rt) + " / " + fmtInt(tt) : "--";
+    $("resVias").textContent = r.vias != null ? fmtInt(r.vias) : "--";
+    const el = $("resDrc");
+    el.className = "";
+    if (s.state === "cancelled") {
+      $("nativeDrc").textContent = "已安全停止：" + String(s.error || "用户在下一轮开始前取消");
+      return;
+    }
+    if (s.state === "error") {
+      $("nativeDrc").textContent = "布线失败：" + String(s.error || "未知错误");
+      return;
+    }
+    if (drc.available === false) {
+      el.textContent = "不可用";
+      $("nativeDrc").textContent = "ExactDRC：" + String(drc.reason || "本次结果不可用");
+      return;
+    }
+    if (drc.counts && drc.sub_counts) {
+      const ce = num(drc.clearance_error != null ? drc.clearance_error : drc.counts["Clearance Error"]);
+      const dc = num(drc.dangling_copper != null ? drc.dangling_copper : drc.sub_counts["Dangling Copper"]);
+      const w = num(drc.warnings);
+      el.textContent = ce + " / " + dc + " / " + w;
+      // Green only when the whole DRC passed; red lines clean but something else
+      // open (e.g. pins left for copper pours) stays neutral, never green.
+      el.className = (ce !== 0 || dc !== 0 || w !== 0) ? "bad" : (drc.passed === true ? "ok" : "");
+      $("nativeDrc").textContent = "ExactDRC Clearance " + ce + " · Dangling " + dc + " · SES 警告 " + w +
+        (num(drc.unconnected_pin) > 0 ? " · 未连接引脚 " + fmtInt(drc.unconnected_pin) : "");
+    } else {
+      el.textContent = "--";
+      $("nativeDrc").textContent = "ExactDRC 结果不可用";
+    }
+    const statEl = $("v21AppliedStats");
+    const aw = s.adaptive_width_stats || s.adaptive_width;
+    const dm = s.diff_length_match_stats || s.diff_length_match;
+    if (statEl) {
+      const parts = [];
+      if (aw && aw.enabled) {
+        const nk = num(aw.neckdown_count);
+        parts.push("自适应线宽 " + fmtInt(aw.nets_updated || 0) + "/" + fmtInt(aw.nets_total || 0) + " 网 (" + (aw.copper_oz || 1) + "oz/ΔT" + (aw.temp_rise_c || 10) + "°C" + (nk > 0 ? " · BGA收窄 " + nk : "") + ")");
+      }
+      if (dm && (dm.enabled || num(dm.diff_pairs_detected) > 0)) {
+        parts.push("差分等长 " + fmtInt(dm.diff_pairs_tuned || 0) + "/" + fmtInt(dm.diff_pairs_detected || 0) + " 对 (最大偏差 " + num(dm.max_skew_before_mil).toFixed(1) + "→" + num(dm.max_skew_after_mil).toFixed(1) + " mil)");
+      }
+      if (s.manual_lock_warning) {
+        parts.push(" " + String(s.manual_lock_warning));
+      }
+      statEl.textContent = parts.join(" · ");
+      statEl.style.display = parts.length ? "block" : "none";
+      statEl.style.color = s.manual_lock_warning ? "var(--bad)" : "var(--ok)";
+    }
+    if (typeof renderDeltaBar === "function") renderDeltaBar(s);
+    if (typeof renderScorecard === "function") renderScorecard(s, aw, dm);
+  }
+
+  function applyStatus(s) {
+    if (s) state.lastStatus = s;
+    if (!s || !s.ok) return;
+    state.lastStatus = s;
+    showActivePreset(s);
+    ingestLog(s);
+
+    const p = s.progress || {};
+    const routing = s.state === "routing" || s.state === "queued";
+    const finished = s.state === "done" || s.state === "error" || s.state === "cancelled";
+    // 2026-12-22: /api/stop 现在在轮次边界安全停下；面板把 cancelled 与 error 分开显示。
+    const phase = finished
+      ? (s.state === "done" ? "done" : (s.state === "cancelled" ? "cancelled" : "error"))
+      : (routing ? String(p.phase || s.stage || "") : "idle");
+
+    $("engineDot").className = "dot " + (routing ? "busy" : (state.engineOk === false ? "" : "on"));
+
+    const overall = num(p.overall_pct != null ? p.overall_pct : s.completion_pct);
+    $("overallPct").textContent = routing ? overall.toFixed(1) + "%"
+      : (s.state === "done" ? overall.toFixed(1) + "%" : "--");
+
+    const segs = stageSegments(p.stages);
+    const idx = num(p.stage_index);
+    segs.forEach((seg, i) => {
+      const fill = seg.firstChild;
+      if (i < idx) { seg.classList.add("done"); fill.style.width = "100%"; }
+      else {
+        seg.classList.remove("done");
+        fill.style.width = (i === idx && routing ? Math.min(100, Math.max(0, num(p.stage_pct))) : 0) + "%";
+      }
+    });
+
+    let line;
+    if (phase === "done") line = pts("布线完成 · 用时 {t}", "statusDone", { t: dur(s.elapsed_sec) });
+    else if (phase === "error") line = pts("布线失败：{e}", "statusError", { e: String(s.error || "未知错误") });
+    else if (phase === "idle") line = state.jobId ? pts("排队中", "statusQueued") : pts("空闲 · 在嘉立创 EDA 打开 PCB 后点「开始布线」", "statusIdle");
+    else line = stageLabel(phase) || phase || pts("处理中", "statusProcessing");
+    if ($("stageName").textContent !== line) $("stageName").textContent = line;
+
+    const maxIters = num(p.max_iters);
+    $("round").textContent = routing && phase === "pathfinder" && maxIters > 0
+      ? pts("第 {a} / {b} 轮", "roundN", { a: num(p.iteration), b: maxIters }) : "--";
+    $("net").textContent = routing && p.current_net ? String(p.current_net) : "--";
+    $("conflicts").textContent = routing && p.conflicts != null ? fmtInt(p.conflicts) : "--";
+    const done = num(p.routed_done), total = num(p.routed_total);
+    $("ab").textContent = routing && total > 0 ? fmtInt(done) + " / " + fmtInt(total) : "-- / --";
+    const tput = num(p.throughput_per_sec);
+    $("rate").textContent = routing && phase === "pathfinder" && tput > 0 ? fmtInt(tput) + " 条/秒" : "--";
+    $("eta").textContent = routing && phase === "pathfinder" && p.eta_sec != null && num(p.eta_sec) >= 0 && tput > 0
+      ? dur(p.eta_sec) : "--";
+
+    if (finished && !state.jobFinished) {
+      state.jobFinished = true;
+      state.flushLeft = 4;
+      renderResults(s);
+    }
+    updateButtons();
+  }
+
+  // ---- connections -------------------------------------------------------
+  function boardRows(r) {
+    const rows = [];
+    const health = (r && r.health) || {};
+    for (const raw of [r && r.boards, health.windows, r && r.windows]) {
+      const list = Array.isArray(raw) ? raw
+        : (raw && typeof raw === "object" && Array.isArray(raw.windows)) ? raw.windows
+        : (raw && typeof raw === "object" && Array.isArray(raw.boards)) ? raw.boards : [];
+      for (const row of list) {
+        const c = row.context || {};
+        rows.push({
+          name: row.projectName || c.projectName || row.name || "",
+          type: row.documentType || c.documentType || "",
+          vis: row.pageVisibility || c.pageVisibility || "",
+        });
+      }
+    }
+    return rows;
+  }
+
+  function applyLceda(r) {
+    const on = !!(r && r.ok);
+    const prevOn = state.edaOk, prevProject = state.project;
+    state.edaOk = on;
+    // One connection truth: `on` (extension heartbeat live) decides the dot
+    // and the action buttons; an empty board name never locks the panel.
+    const fbProject = "当前 PCB";
+    let project = "";
+    if (on) {
+      const rows = boardRows(r);
+      const pcb = rows.filter((x) => String(x.type).toLowerCase() === "pcb");
+      const visible = pcb.filter((x) => String(x.vis).toLowerCase() === "visible")[0] || pcb[0];
+      if (visible && visible.name) project = String(visible.name);
+      if (!project && r && r.meta) project = String(r.meta.project || r.meta.project_name || "");
+      if (!project) project = fbProject;
+    }
+    state.project = project;
+    const label = on
+      ? (project === fbProject ? "嘉立创 EDA 已连接 · 当前 PCB" : project)
+      : "嘉立创 EDA 未连接";
+    $("projectLabel").textContent = label;
+    $("projectLabel").title = label;
+    $("lcedaDot").className = "dot" + (on ? " on" : "");
+    if (on !== prevOn) {
+      cons.local(on ? "ok" : "warn", on ? "嘉立创 EDA 已连接"
+        : "嘉立创 EDA 未连接：请打开嘉立创 EDA 专业版，并确认已安装 GPURouter 扩展");
+    }
+    if (project && project !== prevProject) cons.local("info", "当前工程：" + project);
+    updateButtons();
+  }
+
+  function applyHealth(r) {
+    const ok = !!(r && r.ok);
+    // The invite-code gate is off by default; only surface gate prompts when
+    // the service explicitly reports beta_gate=true.
+    state.betaGate = !!(r && r.beta_gate);
+    if (ok !== state.engineOk) {
+      state.engineOk = ok;
+      $("engineText").textContent = ok ? "引擎已连接" : "引擎未连接";
+      if (!(state.lastStatus && state.lastStatus.state === "routing")) {
+        $("engineDot").className = "dot" + (ok ? " on" : "");
+      }
+      cons.local(ok ? "ok" : "err", ok ? "本地服务已连接 " + BASE_HOST : "本地服务没有响应 " + BASE_HOST);
+    }
+    const id = r && r.active_job_id;
+    if (id && String(id) !== state.jobId) adoptJob(String(id));
+    // v2.2 core toggle: visible only when the server advertises it.
+    const caps = r && r.capabilities;
+    const v22Ok = !!(caps && caps.v22_core && Array.isArray(caps.v22_core_keys) && caps.v22_core_keys.length);
+    state.v22CoreKeys = v22Ok ? caps.v22_core_keys.map(String) : null;
+    if ($("v22CoreRow")) $("v22CoreRow").classList.toggle("hidden", !v22Ok);
+    // v2.2 multi-source nets toggle: same pattern, independent of the core set.
+    const msnOk = !!(caps && caps.v22_msn && Array.isArray(caps.v22_msn_keys) && caps.v22_msn_keys.length);
+    state.v22MsnKeys = msnOk ? caps.v22_msn_keys.map(String) : null;
+    if ($("v22MsnRow")) $("v22MsnRow").classList.toggle("hidden", !msnOk);
+  }
+
+  function adoptJob(id) {
+    state.jobId = id;
+    state.jobFromSide = false;
+    state.jobFinished = false;
+    state.flushLeft = 0;
+    state.lastSeq = 0;
+    state.prevTail = null;
+    state.stopped = false;
+    state.pushed = false;
+    state.pushedJobId = "";
+    resetResults();
+    cons.local("info", "检测到正在运行的布线任务，开始跟随");
+  }
+
+  // ---- actions -----------------------------------------------------------
+  function updateButtons() {
+    const ready = state.edaOk === true;
+    const s = state.lastStatus;
+    const routing = !!s && (s.state === "routing" || s.state === "queued");
+    $("startBtn").disabled = !ready || routing;
+    $("stopBtn").disabled = !routing;
+    // A successful writeback is one-shot per job: keep the button disabled
+    // until a different job finishes (state.pushedJobId is reset on new job).
+    $("pushBtn").disabled = !(ready && s && s.state === "done" && s.ses_url)
+      || state.pushedJobId === state.jobId;
+    $("presetSel").disabled = !!routing;
+    $("modeSel").disabled = !!routing;
+  }
+
+  const MODE_LABEL = { reference: "标准参照", humanlike: "像人布 P1" };
+  function showActivePreset(s) {
+    const active = s && s.preset;
+    $("modeActive").textContent = active ? ("当前：" + (MODE_LABEL[active] || active)) : "—";
+  }
+
+  function doPull() {
+    if (!state.project) { showToast("未检测到嘉立创工程"); return Promise.resolve(null); }
+    cons.local("info", "从嘉立创 EDA 读取板图：" + state.project);
+    return api("POST", "/api/lceda/pull", { project: state.project }).then((pull) => {
+      if (pull && pull.ok) cons.local("ok", "板图已读取");
+      else cons.local("err", "读取板图失败：" + ((pull && (pull.message || pull.error)) || "未知错误"));
+      return pull;
+    });
+  }
+
+  function locateBottleneckByIndex(idx, btn) {
+    const p = state.lastProbe;
+    const b = p && Array.isArray(p.bottlenecks) ? p.bottlenecks[idx] : null;
+    if (!b) return;
+    const comps = Array.isArray(b.nearby_components) ? b.nearby_components : [];
+    const cx = Math.round((num(b.x0_mil) + num(b.x1_mil)) * 0.5);
+    const cy = Math.round((num(b.y0_mil) + num(b.y1_mil)) * 0.5);
+    const fallbackCoord = (comps.length ? comps.join(" / ") + " " : "") + "(" + cx + ", " + cy + ") mil";
+    if (btn) btn.disabled = true;
+    api("POST", "/api/probe/locate", {
+      x0_mil: num(b.x0_mil), y0_mil: num(b.y0_mil),
+      x1_mil: num(b.x1_mil), y1_mil: num(b.y1_mil),
+      label: b.advice_zh || ("堵点 #" + (idx + 1)),
+      components: comps,
+    }).then((res) => {
+      if (btn) btn.disabled = false;
+      if (res && res.dispatched) {
+        showToast("已发送至嘉立创画布定位");
+        cons.local("ok", "已发送至嘉立创画布定位：" + (res.coord_text || fallbackCoord));
+      } else {
+        const coord = (res && res.coord_text) || fallbackCoord;
+        mcpWriteClipboard(coord).then(() => {
+          showToast("未连接嘉立创，已复制坐标");
+          cons.local("warn", "未连接嘉立创，已复制坐标：" + coord);
+        });
+      }
+    }).catch(() => {
+      if (btn) btn.disabled = false;
+      mcpWriteClipboard(fallbackCoord).then(() => showToast("未连接嘉立创，已复制坐标"));
+    });
+  }
+
+  if ($("ipcCloseBtn")) $("ipcCloseBtn").addEventListener("click", () => $("ipcCard").classList.add("hidden"));
+  if ($("probeCloseBtn")) $("probeCloseBtn").addEventListener("click", () => $("probeCard").classList.add("hidden"));
+  if ($("probeClearBtn")) $("probeClearBtn").addEventListener("click", () => {
+    api("POST", "/api/probe/clear", {}).then((res) => {
+      if (res && res.dispatched) { showToast("已清除画布堵点高亮"); cons.local("ok", "已清除画布堵点高亮"); }
+      else showToast((res && res.message) || "未连接嘉立创");
+    });
+  });
+  if ($("probeHeatmap")) $("probeHeatmap").addEventListener("click", (ev) => {
+    const g = ev.target && ev.target.closest ? ev.target.closest("[data-bn-idx]") : null;
+    if (g) locateBottleneckByIndex(Number(g.getAttribute("data-bn-idx")), null);
+  });
+  if ($("probeBottlenecks")) $("probeBottlenecks").addEventListener("click", (ev) => {
+    const btn = ev.target && ev.target.closest ? ev.target.closest("[data-bn-idx]") : null;
+    if (btn) locateBottleneckByIndex(Number(btn.getAttribute("data-bn-idx")), btn);
+  });
+  if ($("restoreSnapshotBtn")) $("restoreSnapshotBtn").addEventListener("click", () => {
+    api("POST", "/api/snapshot/restore", { board_name: state.project || "" }).then((res) => {
+      if (res && res.ok) {
+        showToast(res.message || "已恢复快照");
+        cons.local(res.dispatched ? "ok" : "info", res.message || "已处理快照恢复");
+      } else {
+        const msg = (res && res.message) || "暂无可恢复的快照";
+        showToast(msg);
+        cons.local("warn", msg);
+      }
+    });
+  });
+  if ($("exportReportBtn")) $("exportReportBtn").addEventListener("click", () => {
+    api("POST", "/api/report/export", {
+      job_id: state.jobId || "",
+      board_name: state.project || "",
+      open_folder: true,
+    }).then((res) => {
+      if (res && res.ok) {
+        const msg = "已导出报告：" + (res.filename_html || "report.html");
+        showToast(msg);
+        cons.local("ok", msg + " · " + (res.output_dir || ""));
+      } else {
+        const msg = "导出报告失败：" + ((res && res.message) || "未知错误");
+        showToast(msg);
+        cons.local("err", msg);
+      }
+    });
+  });
+  if ($("probeCopyBtn")) $("probeCopyBtn").addEventListener("click", () => {
+    const p = state.lastProbe;
+    if (!p) { showToast("暂无快探结果"); return; }
+    const lines = [p.summary_zh || ("快探布通率 " + p.completion_pct + "%")];
+    (p.bottlenecks || []).forEach((b, i) => {
+      lines.push((i + 1) + ". [" + Math.round(b.x0_mil) + "," + Math.round(b.y0_mil) + "]–[" + Math.round(b.x1_mil) + "," + Math.round(b.y1_mil) + "] mil 溢出=" + b.overflow_count + " " + (b.advice_zh || ""));
+    });
+    const txt = lines.join("\n");
+    mcpWriteClipboard(txt).then(() => showToast("已复制堵点诊断摘要"));
+  });
+
+  if ($("modeSel")) $("modeSel").addEventListener("change", () => {
+    const isHuman = $("modeSel").value === "humanlike";
+    if ($("adaptiveWidthChk")) $("adaptiveWidthChk").checked = isHuman;
+    if ($("diffMatchChk")) $("diffMatchChk").checked = isHuman;
+  });
+
+  $("startBtn").addEventListener("click", () => {
+    if (!state.project) { showToast("未检测到嘉立创工程"); return; }
+    const selVal = $("presetSel").value;
+    const keepManual = $("keepManualChk") ? Boolean($("keepManualChk").checked) : true;
+    const oz = $("copperOzSel") ? $("copperOzSel").value : "1";
+    const dt = $("tempRiseSel") ? $("tempRiseSel").value : "10";
+    if (selVal === "probe:10") {
+      cons.local("info", "10 秒快探布局开始…");
+      doPull().then((pull) => {
+        if (!pull || !pull.ok) throw new Error((pull && (pull.message || pull.error)) || "读取板图失败");
+        return api("POST", "/api/probe", { board_path: pull.board_path, time_budget_s: 10.0, keep_manual_routes: keepManual });
+      }).then((res) => {
+        if (!res || !res.ok) throw new Error((res && res.message) || "快探失败");
+        const p = res.probe || {};
+        renderProbeCard(p);
+        cons.local("ok", p.summary_zh || "快探完成");
+        showToast("10 秒快探完成 · 布通率 " + Number(p.completion_pct || 0).toFixed(1) + "%");
+      }).catch((e) => {
+        const msg = "快探失败：" + (e.message || e);
+        showToast(msg);
+        cons.local("err", msg);
+      });
+      return;
+    }
+    const chosen = $("presetSel").selectedOptions[0];
+    const preset = PRESETS[selVal] || PRESETS["quality:12"];
+    const mode = $("modeSel").value;
+    const adaptiveWidth = $("adaptiveWidthChk") ? Boolean($("adaptiveWidthChk").checked) : (mode === "humanlike");
+    const diffMatch = $("diffMatchChk") ? Boolean($("diffMatchChk").checked) : (mode === "humanlike");
+    state.mode = mode;
+    cons.local("info", "开始布线 · " + (chosen ? chosen.text : "精布优先")
+      + " · " + (MODE_LABEL[mode] || mode) + " · 45°" + (keepManual ? " · 保留人工走线" : ""));
+    doPull().then((pull) => {
+      if (!pull || !pull.ok) throw new Error((pull && (pull.message || pull.error)) || "读取板图失败");
+      return api("GET", "/api/dfm?board_path=" + encodeURIComponent(pull.board_path) + "&copper_oz=" + encodeURIComponent(oz) + "&temp_rise_c=" + encodeURIComponent(dt)).then((rep) => {
+        if (rep && rep.ok && rep.dfm) state.dfm = rep.dfm;
+        if (rep && rep.ok && rep.ipc_rules) {
+          state.ipc = rep.ipc_rules;
+          renderIpcCard(rep.ipc_rules);
+          if ($("ipcPanelBadge")) $("ipcPanelBadge").textContent = rep.ipc_rules.summary_zh || "";
+        }
+        const body = {
+          board_path: pull.board_path, project: state.project,
+          preset: mode, speed_mode: preset[0], corner_style: "45",
+          adaptive_width: adaptiveWidth, copper_oz: num(oz, 1.0), temp_rise_c: num(dt, 10.0),
+          diff_length_match: diffMatch,
+          dfm_safe: true, keep_manual_routes: keepManual, max_iters: preset[1],
+        };
+        if (state.ipc && state.ipc.rule_overrides) body.rule_overrides = state.ipc.rule_overrides;
+        else if (state.dfm && state.dfm.recommendations) body.rule_overrides = state.dfm.recommendations;
+        applyV22CoreEnv(body);
+        applyV22MsnEnv(body);
+        return api("POST", "/api/route", body);
+      });
+    }).then((started) => {
+      if (!started || !started.ok) throw new Error((started && started.message) || "未知错误");
+      state.jobId = String(started.job_id);
+      showActivePreset(started);
+      state.jobFromSide = true;
+      state.jobFinished = false;
+      state.flushLeft = 0;
+      state.lastSeq = 0;
+      state.prevTail = null;
+      state.stopped = false;
+      state.pushed = false;
+      state.pushedJobId = "";
+      resetResults();
+      cons.local("ok", "布线任务已启动");
+    }).catch((e) => {
+      let msg = "启动失败：" + (e.message || e);
+      // With the gate off (default), never show an invite-code prompt.
+      if (!state.betaGate) msg = msg.replace(/内测码|邀请码|激活/g, "授权");
+      showToast(msg);
+      cons.local("err", msg);
+    });
+  });
+
+  $("stopBtn").addEventListener("click", () => {
+    state.stopped = true;
+    api("POST", "/api/stop", { job_id: state.jobId || null }).then((r) => {
+      if (r && r.ok) cons.local("warn", "已请求安全停止：不再自动回写，引擎在当前步骤结束后停下");
+      else cons.local("err", "停止请求失败：" + ((r && r.message) || "未知错误"));
+    });
+  });
+
+  function doPush() {
+    if (!state.project) { showToast("未检测到嘉立创工程"); return; }
+    cons.local("info", "回写画布并重铺铜");
+    api("POST", "/api/lceda/push-last", { project: state.project, job_id: state.jobId || null }).then((r) => {
+      if (r && r.ok) {
+        state.pushedJobId = state.jobId;
+        updateButtons();
+        showToast("回写成功：画布已更新，铺铜已重建");
+        cons.local("ok", "回写完成：画布已更新，铺铜已重建");
+        const steps = r.steps || {};
+        const native = (steps.drc && (steps.drc.summary || steps.drc.stdout)) || "";
+        $("nativeDrc").textContent = "嘉立创原生 DRC：" + (native ? String(native).slice(0, 160) : "见插件日志");
+      } else {
+        // Always surface the server's human sentence verbatim (e.g. the
+        // duplicate-writeback refusal) instead of a generic error.
+        const human = (r && (r.message || r.error)) || "未知错误";
+        const msg = "回写失败：" + human;
+        showToast(msg);
+        cons.local("err", msg);
+        const url = r && (r.ses_url || (r.job_id ? "/api/download/" + r.job_id + ".ses" : ""));
+        if (url) {
+          cons.local("warn", "结果文件还在，可手动导入：" + url);
+          $("nativeDrc").innerHTML = '结果文件仍在，可手动导入：<a href="' + url + '" target="_blank" rel="noopener">下载布线结果 SES</a>';
+        }
+      }
+    });
+  }
+  $("pushBtn").addEventListener("click", doPush);
+
+  // ---- resources: CPU / RAM / GPU / VRAM telemetry + sparklines ----------
+  const GAUGE_DEFS = [
+    { key: "cpu", label: "CPU", colorVar: "--c-cpu" },
+    { key: "ram", label: "内存 · 本程序", colorVar: "--c-ram" },
+    { key: "gpu", label: "GPU", colorVar: "--c-cpu" },
+    { key: "vram", label: "显存", colorVar: "--c-ram" },
+  ];
+  const HISTORY = 90;
+  const metricHist = { cpu: [], ram: [], gpu: [], vram: [] };
+  const mbParts = (mb) => {
+    const v = num(mb);
+    if (v >= 1024) { const gb = v / 1024; return [gb >= 10 ? gb.toFixed(1) : gb.toFixed(2), "GB"]; }
+    return [fmtInt(v), "MB"];
+  };
+  function buildMetrics() {
+    const box = $("metrics");
+    if (!box) return;
+    box.innerHTML = GAUGE_DEFS.map((g) =>
+      '<div class="metric"><div class="top"><span class="name" id="name-' + g.key + '">' + g.label + '</span>' +
+      '<span class="value" id="val-' + g.key + '">--</span></div>' +
+      '<canvas id="spark-' + g.key + '" height="22"></canvas></div>').join("");
+  }
+  function drawSpark(canvas, values, color) {
+    const dpr = window.devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h) return;
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    }
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    if (values.length < 2) return;
+    const step = w / (HISTORY - 1), n = values.length;
+    const pts = values.map((v, i) => [w - (n - 1 - i) * step, h - 1 - (h - 2) * Math.min(1, Math.max(0, v / 100))]);
+    ctx.beginPath(); ctx.moveTo(pts[0][0], h);
+    for (const p of pts) ctx.lineTo(p[0], p[1]);
+    ctx.lineTo(pts[n - 1][0], h); ctx.closePath();
+    ctx.fillStyle = color; ctx.globalAlpha = 0.14; ctx.fill(); ctx.globalAlpha = 1;
+    ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+    for (const p of pts) ctx.lineTo(p[0], p[1]);
+    ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.stroke();
+  }
+  function pushHist(key, pct) { const h = metricHist[key]; h.push(pct); if (h.length > HISTORY) h.shift(); }
+  function redrawCharts() {
+    for (const g of GAUGE_DEFS) {
+      const c = $("spark-" + g.key);
+      if (c) drawSpark(c, metricHist[g.key], getComputedStyle(document.documentElement).getPropertyValue(g.colorVar).trim());
+    }
+  }
+  function applyTelemetry(t) {
+    if (!t) return;
+    const cpu = t.cpu || {}, ram = t.ram || {}, gpu = t.gpu || {}, vram = t.vram || {};
+    if (gpu.device_name && String(gpu.device_name) !== state.gpuName) {
+      state.gpuName = String(gpu.device_name);
+      if (state.engineOk) $("engineText").textContent = pts("引擎 · {g}", "engineWithGpu", { g: state.gpuName });
+    }
+    const cpuPct = cpu.total_pct != null ? num(cpu.total_pct) : num(cpu.process_pct);
+    pushHist("cpu", cpuPct);
+    $("val-cpu").innerHTML = Math.round(cpuPct) + "%" +
+      (num(cpu.process_pct) >= 0.5 ? "<small>" + pts("本程序 {n}%", "procSmall", { n: Math.round(num(cpu.process_pct)) }) + "</small>" : "");
+    const ramTotal = num(ram.total_mb), ramProc = num(ram.process_mb);
+    pushHist("ram", ramTotal > 0 ? ramProc / ramTotal * 100 : 0);
+    const rp = mbParts(ramProc);
+    $("val-ram").innerHTML = rp[0] + "<small>" + rp[1] + "</small>";
+    const gpuPct = gpu.available === false ? 0 : num(gpu.util_pct != null ? gpu.util_pct : gpu.utilization_pct);
+    pushHist("gpu", gpuPct);
+    $("val-gpu").innerHTML = (gpu.available === false ? "--" : Math.round(gpuPct) + "%") +
+      (gpu.temp_c != null ? "<small>" + Math.round(num(gpu.temp_c)) + " °C</small>" : "");
+    const vrTotal = num(vram.total_mb);
+    const vrProc = vram.process_mb != null ? num(vram.process_mb) : 0;
+    const ownShare = vrProc > 0;
+    const vrUsed = ownShare ? vrProc
+      : (vrTotal > 0 && vram.used_pct != null ? vrTotal * num(vram.used_pct) / 100 : num(vram.used_mb));
+    pushHist("vram", vrTotal > 0 ? vrUsed / vrTotal * 100 : 0);
+    const vp = mbParts(vrUsed);
+    $("val-vram").innerHTML = vrUsed > 0 ? vp[0] + "<small>" + vp[1] + "</small>" : "--";
+    const vn = $("name-vram");
+    if (vn) vn.textContent = ownShare ? "显存 · 本程序" : "显存 · 全部";
+    redrawCharts();
+  }
+  $("dockExpandBtn").addEventListener("click", () => {
+    api("POST", "/api/window/expand", {}).then((r) => {
+      if (r && r.ok) showToast("已展开并固定到屏幕右侧边栏");
+      else showToast("桌面侧边栏未运行：请双击桌面 GPURouter 图标启动");
+    });
+  });
+  $("dockCollapseBtn").addEventListener("click", () => {
+    api("POST", "/api/window/collapse", {}).then((r) => {
+      if (r && r.ok) showToast("已收起到屏幕右侧边缘");
+      else showToast("桌面侧边栏未运行：请双击桌面 GPURouter 图标启动");
+    });
+  });
+
+  // ---- polling -----------------------------------------------------------
+  function poll() {
+    state.pollTick += 1;
+    const k = state.pollTick;
+    api("GET", "/api/telemetry", undefined, "telemetry").then((r) => { if (r && r.ok) applyTelemetry(r.telemetry); });
+    if (state.jobId) {
+      const slow = state.jobFinished && state.flushLeft <= 0;     // job over and its last lines fetched
+      if (!slow || k % 12 === 0) {
+        api("GET", "/api/status?job_id=" + encodeURIComponent(state.jobId) + "&log_after=" + state.lastSeq,
+          undefined, "status").then((s) => {
+          if (state.flushLeft > 0) state.flushLeft -= 1;
+          applyStatus(s);
+        });
+      }
+      if (slow && k % 12 === 6) api("GET", "/api/health", undefined, "health").then(applyHealth);
+    } else if (k % 4 === 2) {
+      api("GET", "/api/health", undefined, "health").then(applyHealth);
+    }
+    if (k % 6 === 3) api("GET", "/api/lceda/status", undefined, "lceda").then(applyLceda);
+  }
+
+  // ---- NVIDIA-only gate + privacy-safe GitHub feedback -------------------
+  let feedbackBundle = null;
+  function applyGpuGate(r) {
+    const blocked = !r || r.blocked || r.ok === false;
+    $("gpuBlock").style.display = blocked ? "block" : "none";
+    if (blocked) {
+      $("gpuBlockMsg").textContent = (r && r.message) ||
+        "GPURouter 为 NVIDIA GPU 原生重算引擎，当前版本仅支持 NVIDIA 独立显卡（GTX/RTX）。";
+      $("startBtn").disabled = true;
+    }
+  }
+  function loadFeedbackBundle() {
+    return api("GET", "/api/feedback/bundle").then((r) => { if (r && r.ok) feedbackBundle = r; });
+  }
+  $("feedbackCopyBtn").addEventListener("click", () => {
+    const text = feedbackBundle && feedbackBundle.copy_text;
+    if (!text) { showToast("诊断包尚未就绪，请稍后重试"); return; }
+    mcpWriteClipboard(text).then((ok) => {
+      if (ok !== false) {
+        $("feedbackCopyBtn").textContent = "已复制";
+        setTimeout(() => { $("feedbackCopyBtn").textContent = "一键复制脱敏诊断"; }, 1600);
+      } else { showToast("请手动从 GitHub Issues 页面反馈"); }
+    });
+  });
+  $("feedbackIssueBtn").addEventListener("click", () => {
+    const url = feedbackBundle && feedbackBundle.issue_url;
+    if (!url) { showToast("反馈地址尚未就绪，请稍后重试"); return; }
+    try { window.open(url, "_blank"); } catch (e) { showToast("已生成反馈地址：" + url); }
+  });
+  let panelRepoUrl = "";
+  api("GET", "/api/star/status").then((r) => {
+    if (r && r.ok && r.repo_url) panelRepoUrl = String(r.repo_url);
+  });
+  if ($("panelUpdateBtn")) $("panelUpdateBtn").addEventListener("click", () => {
+    const el = $("panelUpdateMsg");
+    if (el) el.textContent = "检查中...";
+    api("GET", "/api/update/check?force=1").then((r) => {
+      if (!r || !r.ok) { if (el) el.textContent = "检查失败"; return; }
+      if (r.error) { if (el) el.textContent = "离线或检查失败"; showToast("当前无法连接 GitHub"); return; }
+      if (r.update_available) {
+        if (el) el.textContent = "发现新版本 " + r.latest_version;
+        showToast("发现新版本 " + r.latest_version + "，可在侧边栏一键更新");
+      } else {
+        if (el) el.textContent = "已是最新 v" + String(r.current_version || "").replace(/^v/i, "");
+        showToast("当前已是最新版本");
+      }
+    });
+  });
+  if ($("panelStarBtn")) $("panelStarBtn").addEventListener("click", () => {
+    api("POST", "/api/star/action", { action: "open" }).then((r) => {
+      const url = (r && r.repo_url) || panelRepoUrl;
+      if (url) { try { window.open(url, "_blank"); } catch (e) { showToast("请访问：" + url); } }
+    });
+  });
+
+  // ---- start -------------------------------------------------------------
+  buildMetrics();
+  updateAdvSummary();
+  applyTheme();
+  loadMcpSnippets();
+  loadFeedbackBundle();
+  api("GET", "/api/gpu/gate").then(applyGpuGate);
+  window.addEventListener("resize", redrawCharts);
+  poll();
+  setInterval(poll, POLL_MS);
+  // ---- panel language pill (reuses localStorage key "gpurouter.lang") ----
+  (function () {
+    const btn = document.getElementById("langBtn");
+    if (!btn) return;
+    btn.addEventListener("click", () => setPanelLang(LANG === "en" ? "zh" : "en"));
+    applyStaticLang();
+  })();
+})();
+</script>
+
+<!-- GPURouter v2.4.2 guide + dual-state issue controls -->
+<div id="v242Panel" style="padding:10px;border-top:1px solid var(--border,#d9dde3);margin-top:10px;">
+  <div style="font-weight:700;margin-bottom:6px;">GPURouter v2.4.2 · 引导线 / 反馈</div>
+  <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px;flex-wrap:wrap;">
+    <label><input type="radio" name="v242Scope" value="guided_only"> 仅布引导线</label>
+    <label><input type="radio" name="v242Scope" value="all" checked> 全板布线(混合)</label>
+    <label><input type="checkbox" id="v242KeepManual" checked> 保留已有走线</label>
+  </div>
+  <div style="display:flex;gap:6px;flex-wrap:wrap;">
+    <button id="v242BtnRoute">开始布线</button>
+    <button id="v242BtnLocalPack">生成本地反馈包</button>
+    <button id="v242BtnGhSubmit" class="primary">登录后一键反馈 GitHub</button>
+  </div>
+  <div id="v242Status" style="font-size:11px;color:var(--muted,#5c6673);margin-top:6px;"></div>
+</div>
+<script>
+(function(){
+  function sendBridge(cmd, params) {
+    if (window.eda && typeof window.eda.postMessage === "function") {
+      window.eda.postMessage({ cmd: cmd, params: params || {} });
+    }
+  }
+  function scope() {
+    var s = document.querySelector('input[name="v242Scope"]:checked');
+    return s ? s.value : "all";
+  }
+  var btnRoute = document.getElementById("v242BtnRoute");
+  if (btnRoute) btnRoute.addEventListener("click", function(){
+    sendBridge("set_guide_scope_v242", {
+      guide_scope: scope(),
+      keep_manual_routes: document.getElementById("v242KeepManual").checked
+    });
+    if (typeof window.route === "function") window.route();
+    document.getElementById("v242Status").textContent = "已启动：" + scope();
+  });
+  var btnLocal = document.getElementById("v242BtnLocalPack");
+  if (btnLocal) btnLocal.addEventListener("click", function(){
+    sendBridge("issue_pack_v242", { local_only: true });
+    document.getElementById("v242Status").textContent = "正在生成本地反馈包...";
+  });
+  var btnGh = document.getElementById("v242BtnGhSubmit");
+  if (btnGh) btnGh.addEventListener("click", function(){
+    sendBridge("issue_pack_v242", { local_only: false });
+    document.getElementById("v242Status").textContent = "正在通过 Secret Gist 提交...";
+  });
+})();
+</script>
+
+</body>
+</html>

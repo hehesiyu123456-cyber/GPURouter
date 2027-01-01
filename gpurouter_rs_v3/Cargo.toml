@@ -1,0 +1,16 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/gpurouter-core",
+    "crates/gpurouter-drc",
+    "crates/gpurouter-cuda",
+    "crates/gpurouter-engine",
+    "crates/gpurouter-webview",
+    "crates/gpurouter-app",
+]
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = "symbols"

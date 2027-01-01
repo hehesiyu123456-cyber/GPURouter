@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GPURouter</title>
+<style>
+  :root {
+    --bg: #F3F4F6;
+    --card: #FFFFFF;
+    --border: #D9DDE3;
+    --text: #14181F;
+    --muted: #5C6673;
+    --accent: #1D4ED8;
+    --accent-soft: #E8F0FE;
+    --ok: #15803D;
+    --warn: #B45309;
+    --err: #B91C1C;
+    --mono: 'Consolas', 'Courier New', monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1B1E24;
+      --card: #242933;
+      --border: #37404E;
+      --text: #E9EDF2;
+      --muted: #98A3B3;
+      --accent: #60A5FA;
+      --accent-soft: #1E2D45;
+      --ok: #4ADE80;
+      --warn: #FBBF24;
+      --err: #F87171;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg); color: var(--text);
+    font-family: 'Microsoft YaHei UI', 'Segoe UI', sans-serif;
+    font-size: 12px; line-height: 1.4;
+    overflow-x: hidden;
+  }
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 10px 8px 10px;
+    background: var(--card); border-bottom: 1px solid var(--border);
+    position: sticky; top: 0; z-index: 10;
+  }
+  .brand { display: flex; align-items: center; gap: 8px; }
+  .brand img { width: 22px; height: 22px; display: block; border-radius: 3px; }
+  .brand-title { font-weight: 700; font-size: 13px; letter-spacing: 0.2px; }
+  .brand-ver { font-size: 10px; color: var(--muted); font-family: var(--mono); }
+  .hdr-actions { display: flex; gap: 4px; }
+  button {
+    cursor: pointer; border: 1px solid var(--border); background: var(--card);
+    color: var(--text); border-radius: 4px; padding: 4px 8px; font-size: 11px;
+    font-family: inherit;
+  }
+  button:hover { border-color: var(--accent); color: var(--accent); }
+  button.primary {
+    background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600;
+  }
+  button.primary:hover { filter: brightness(1.08); color: #fff; }
+  main { padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 6px; padding: 8px 10px;
+  }
+  .card-title {
+    font-size: 11px; font-weight: 700; color: var(--muted);
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 6px;
+  }
+  .dot {
+    display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+    background: var(--warn); margin-right: 4px;
+  }
+  .dot.ok { background: var(--ok); }
+  .dot.err { background: var(--err); }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .metric {
+    border: 1px solid var(--border); border-radius: 4px; padding: 5px 7px;
+    background: var(--bg);
+  }
+  .metric .k { font-size: 10px; color: var(--muted); }
+  .metric .v { font-size: 12px; font-weight: 700; font-family: var(--mono); }
+  .scenarios { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .sc-card {
+    text-align: left; padding: 7px 8px; border-radius: 5px;
+    border: 1px solid var(--border); background: var(--bg);
+  }
+  .sc-card:hover { border-color: var(--accent); background: var(--accent-soft); }
+  .sc-card .t { font-weight: 700; font-size: 11px; color: var(--text); }
+  .sc-card .d { font-size: 10px; color: var(--muted); margin-top: 2px; }
+  .bar {
+    height: 6px; background: var(--bg); border: 1px solid var(--border);
+    border-radius: 4px; overflow: hidden; margin: 5px 0;
+  }
+  .bar > span {
+    display: block; height: 100%; width: 0%; background: var(--accent);
+    transition: width 0.2s ease;
+  }
+  input[type="range"] { width: 100%; accent-color: var(--accent); }
+  input[type="number"] {
+    width: 60px; padding: 2px 5px; border: 1px solid var(--border);
+    background: var(--bg); color: var(--text); border-radius: 4px; font-family: var(--mono);
+  }
+  select {
+    width: 100%; padding: 4px 6px; border: 1px solid var(--border);
+    background: var(--bg); color: var(--text); border-radius: 4px; font-size: 11px;
+  }
+  pre {
+    margin: 5px 0 0 0; padding: 6px; background: var(--bg);
+    border: 1px solid var(--border); border-radius: 4px;
+    font-family: var(--mono); font-size: 10px; white-space: pre-wrap;
+    word-break: break-all; max-height: 110px; overflow: auto;
+  }
+  .log { max-height: 110px; overflow: auto; font-family: var(--mono); font-size: 10px; color: var(--muted); }
+  .badge {
+    font-size: 9px; padding: 1px 5px; border-radius: 3px;
+    background: var(--accent-soft); color: var(--accent); font-family: var(--mono);
+  }
+  .muted { color: var(--muted); font-size: 10px; }
+  .guide-canvas {
+    width: 100%; height: 170px; display: block; border: 1px solid var(--border);
+    border-radius: 5px; background: var(--bg); cursor: crosshair; touch-action: none;
+  }
+  .guide-list { max-height: 110px; overflow: auto; font-size: 10px; margin-top: 5px; }
+  .guide-list label { display: flex; align-items: center; gap: 5px; padding: 2px 0; cursor: pointer; }
+  .issue-summary {
+    margin-top: 6px; padding: 6px; border-radius: 4px; background: var(--accent-soft);
+    border: 1px solid var(--border); font-family: var(--mono); font-size: 10px;
+    white-space: pre-wrap; word-break: break-all; max-height: 90px; overflow: auto;
+  }
+  .issue-summary a { color: var(--accent); }
+  .seg { display: flex; gap: 4px; }
+  .seg button { flex: 1; }
+  .seg button.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .modal-back {
+    position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 50;
+    display: none; align-items: center; justify-content: center; padding: 14px;
+  }
+  .modal-back.show { display: flex; }
+  .modal {
+    background: var(--card); border: 1px solid var(--border); border-radius: 6px;
+    padding: 12px; width: 100%; max-width: 300px;
+  }
+  .code-big {
+    font-family: var(--mono); font-size: 22px; font-weight: 700; letter-spacing: 2px;
+    color: var(--accent); text-align: center; margin: 8px 0;
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <img src="/assets/logo-mark.svg" alt="GPURouter">
+    <div>
+      <div class="brand-title">GPURouter</div>
+      <div class="brand-ver" id="hdrVer">v2.4.2 · MITNC-1.0</div>
+    </div>
+  </div>
+  <div class="hdr-actions">
+    <button id="btnIssueTop" class="primary" title="一键打包 / 反馈至 GitHub">打包反馈 (Issue)</button>
+    <button id="btnPin" title="置顶切换">置顶</button>
+    <button id="btnCollapse" title="收起到右侧边缘">收起 ▶</button>
+  </div>
+</header>
+
+<main>
+  <!-- 1. EasyEDA Pro .eext Bridge Wizard -->
+  <section class="card">
+    <div class="card-title">
+      <span><span class="dot" id="edaDot"></span><span id="edaStatus">等待 EasyEDA Pro 连接</span></span>
+      <span class="badge">.eext</span>
+    </div>
+    <div class="muted" id="eextWizard">步骤：扩展管理器 → 导入扩展 → 选择 gpurouter-lceda-plugin.eext → 勾选允许外部交互</div>
+    <div class="row" style="margin-top:6px;">
+      <button id="btnOpenEext">打开目录</button>
+      <button id="btnCopyEext">复制路径</button>
+      <button id="btnRefreshEda">检测连接</button>
+    </div>
+  </section>
+
+  <!-- 2. Live 4D Hardware Telemetry -->
+  <section class="card">
+    <div class="card-title">
+      <span>实时硬件遥测</span>
+      <span class="muted" id="gpuName">检测 GPU...</span>
+    </div>
+    <div class="grid2">
+      <div class="metric"><div class="k">CPU</div><div class="v" id="mCpu">--%</div></div>
+      <div class="metric"><div class="k">RAM</div><div class="v" id="mRam">-- MB</div></div>
+      <div class="metric"><div class="k">GPU / 温度</div><div class="v" id="mGpu">--% / --C</div></div>
+      <div class="metric"><div class="k">VRAM 已用</div><div class="v" id="mVram">-- / -- GB</div></div>
+    </div>
+  </section>
+
+  <!-- 3. VRAM Limit Control (1..=124 GB, default 6 GB) -->
+  <section class="card">
+    <div class="card-title">
+      <span>显存上限 (1–124 GB)</span>
+      <span class="badge" id="vramBadge">6 GB</span>
+    </div>
+    <div class="row">
+      <input type="range" id="vramSlider" min="1" max="124" step="1" value="6">
+      <input type="number" id="vramInput" min="1" max="124" step="1" value="6">
+      <button id="btnSaveVram" class="primary">保存</button>
+    </div>
+    <div class="muted" id="vramNote">默认 6 GB；超出范围将被拒绝并保留上次有效配置。</div>
+  </section>
+
+  <!-- 4. Four One-Click Routing Scenario Cards -->
+  <section class="card">
+    <div class="card-title">
+      <span>一键布线场景</span>
+      <span class="badge">Bus Iron ON</span>
+    </div>
+    <div class="scenarios">
+      <button class="sc-card" data-mode="QuickProbe">
+        <div class="t">QuickProbe</div>
+        <div class="d">快速探障 · 低轮次校验</div>
+      </button>
+      <button class="sc-card" data-mode="FullHumanlike">
+        <div class="t">FullHumanlike</div>
+        <div class="d">全流程像人布 · 总线拉平</div>
+      </button>
+      <button class="sc-card" data-mode="LocalFillLocked">
+        <div class="t">LocalFillLocked</div>
+        <div class="d">保留手布 · 局部补线</div>
+      </button>
+      <button class="sc-card" data-mode="FastDraft">
+        <div class="t">FastDraft</div>
+        <div class="d">高速初稿 · 轻顺滑</div>
+      </button>
+    </div>
+    <div class="bar"><span id="progBar"></span></div>
+    <div class="row">
+      <span class="muted" id="stageText">就绪</span>
+      <button id="btnStop">停止</button>
+    </div>
+    <div class="log" id="sseLog"></div>
+  </section>
+
+  <!-- 5. Hand-drawn Guide Corridors (v2.4.2) -->
+  <section class="card">
+    <div class="card-title">
+      <span>手绘引导线</span>
+      <span class="badge">v2.4.2</span>
+    </div>
+    <div class="row" style="margin-bottom:6px;">
+      <div class="seg" style="flex:1;">
+        <button id="btnDrawGuide" class="active">绘制引导线</button>
+        <button id="btnClearGuides">清除引导线</button>
+      </div>
+    </div>
+    <div class="row">
+      <div class="seg" style="flex:1;">
+        <button id="scopeGuidedOnly" data-scope="guided_only">仅布引导线</button>
+        <button id="scopeAll" data-scope="all" class="active">全板布线·混合</button>
+      </div>
+    </div>
+    <div class="row" style="margin-top:6px;">
+      <span class="muted" style="min-width:72px;">跟随强度</span>
+      <input type="range" id="guideStrength" min="0.2" max="3.0" step="0.1" value="1.5">
+      <span class="badge" id="guideStrengthVal">1.5</span>
+    </div>
+    <div class="muted" style="margin-top:4px;">左键多段折线，双击或右键结束；画布仅做预览，不修改文档层图元。</div>
+    <canvas id="guideCanvas" class="guide-canvas" width="280" height="170"></canvas>
+    <div class="guide-list" id="guideMatches"></div>
+    <div class="row" style="margin-top:6px;">
+      <button id="btnGuidePreview">预览匹配网络</button>
+      <button id="btnRunGuides" class="primary">按引导线布线</button>
+    </div>
+  </section>
+
+  <!-- 6. Dual-state Issue Diagnostic Pack / GitHub Feedback -->
+  <section class="card" id="issueCard">
+    <div class="card-title">
+      <span>一键诊断反馈</span>
+      <span class="badge" id="ghAuthBadge">未登录</span>
+    </div>
+    <div class="muted" id="ghUserLine">离线模式：本地生成匿名脱敏反馈包</div>
+    <div class="row" style="margin-top:6px;">
+      <label class="muted"><input type="checkbox" id="chkAnonBoard" checked> 附带匿名脱敏板卡</label>
+      <button id="btnGhLogin">登录 GitHub</button>
+      <button id="btnGhLogout" style="display:none;">注销</button>
+    </div>
+    <div class="row" style="margin-top:6px;">
+      <button id="btnIssueMain" class="primary" style="flex:1;">生成本地反馈包</button>
+      <button id="btnIssueLocal" style="display:none;">仅生成本地文件</button>
+    </div>
+    <div class="issue-summary" id="issueSummary" style="display:none;"></div>
+  </section>
+
+  <!-- 7. MITNC-1.0 Compliant MCP Integration -->
+  <section class="card">
+    <div class="card-title">
+      <span>MCP 接入（仅合规客户端）</span>
+      <span class="badge">MITNC-1.0</span>
+    </div>
+    <div class="row">
+      <select id="mcpClient">
+        <option value="codex">Codex CLI</option>
+        <option value="cursor">Cursor</option>
+        <option value="antigravity">Antigravity</option>
+        <option value="windsurf">Windsurf</option>
+        <option value="trae">Trae</option>
+        <option value="workbuddy">WorkBuddy</option>
+        <option value="cherry">Cherry Studio</option>
+        <option value="opencode">OpenCode</option>
+      </select>
+      <button id="btnCopyMcp" class="primary">复制配置</button>
+    </div>
+    <pre id="mcpSnippet"></pre>
+  </section>
+</main>
+
+<script>
+(function(){
+  const $ = (id) => document.getElementById(id);
+  let activeJobId = "";
+  let eextPath = "";
+
+  function appendLog(line) {
+    const box = $("sseLog");
+    const div = document.createElement("div");
+    div.textContent = line;
+    box.appendChild(div);
+    while (box.children.length > 40) box.removeChild(box.firstChild);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function syncVramUi(val) {
+    const n = Math.max(1, Math.min(124, parseInt(val, 10) || 6));
+    $("vramSlider").value = n;
+    $("vramInput").value = n;
+    $("vramBadge").textContent = n + " GB";
+  }
+
+  async function apiGet(path) {
+    const r = await fetch(path);
+    return r.json();
+  }
+  async function apiPost(path, body) {
+    const r = await fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body || {})
+    });
+    return { status: r.status, data: await r.json() };
+  }
+
+  async function loadInitial() {
+    try {
+      const h = await apiGet("/api/health");
+      if (h.version) $("hdrVer").textContent = "v" + h.version + " · " + (h.license || "MITNC-1.0");
+      if (h.vram_limit_gb) syncVramUi(h.vram_limit_gb);
+    } catch (_) {}
+    try {
+      const e = await apiGet("/api/plugin/eext-info");
+      eextPath = e.path || e.filename || "gpurouter-lceda-plugin.eext";
+    } catch (_) {}
+    refreshEda();
+    refreshTelemetry();
+    loadMcpConfig();
+  }
+
+  async function refreshEda() {
+    try {
+      const s = await apiGet("/api/lceda/status");
+      const dot = $("edaDot");
+      if (s.connected) {
+        dot.className = "dot ok";
+        const proj = (s.meta && s.meta.project) ? s.meta.project : "已连接";
+        $("edaStatus").textContent = "EasyEDA Pro: " + proj;
+      } else {
+        dot.className = "dot";
+        $("edaStatus").textContent = "等待 EasyEDA Pro 连接";
+      }
+    } catch (_) {}
+  }
+
+  async function refreshTelemetry() {
+    try {
+      const res = await apiGet("/api/telemetry");
+      const t = res.telemetry || {};
+      const cpu = t.cpu || {};
+      const ram = t.ram || {};
+      const gpu = t.gpu || {};
+      const vram = t.vram || {};
+      $("mCpu").textContent = (cpu.total_pct ?? 0).toFixed(1) + "%";
+      $("mRam").textContent = ((ram.used_mb ?? 0) / 1024).toFixed(1) + "/" + ((ram.total_mb ?? 0) / 1024).toFixed(1) + "G";
+      $("gpuName").textContent = gpu.available ? gpu.device_name : "未检测到 NVIDIA GPU";
+      $("mGpu").textContent = (gpu.util_pct ?? 0) + "% / " + (gpu.temp_c ?? 0) + "C";
+      $("mVram").textContent = ((vram.used_mb ?? 0) / 1024).toFixed(2) + "/" + ((vram.total_mb ?? 0) / 1024).toFixed(1) + "G";
+    } catch (_) {}
+  }
+
+  async function loadMcpConfig() {
+    try {
+      const m = await apiGet("/api/mcp/config");
+      $("mcpSnippet").textContent = m.json || "";
+    } catch (_) {}
+  }
+
+  function startSse() {
+    try {
+      const es = new EventSource("/api/events");
+      es.addEventListener("stage", (ev) => {
+        try {
+          const d = JSON.parse(ev.data);
+          const pct = Math.max(0, Math.min(100, Number(d.overall_pct || 0)));
+          $("progBar").style.width = pct + "%";
+          $("stageText").textContent = d.stage + " · " + pct.toFixed(0) + "% · " + (d.message || "");
+          appendLog("[" + d.stage + "] iter=" + d.iteration + " conflicts=" + d.conflicts + " " + pct.toFixed(0) + "%");
+        } catch (_) {}
+      });
+      es.addEventListener("settings", (ev) => {
+        try {
+          const d = JSON.parse(ev.data);
+          if (d.vram_limit_gb) syncVramUi(d.vram_limit_gb);
+        } catch (_) {}
+      });
+      es.onerror = () => { /* EventSource auto-reconnects */ };
+    } catch (_) {}
+  }
+
+  $("vramSlider").addEventListener("input", (e) => syncVramUi(e.target.value));
+  $("vramInput").addEventListener("change", (e) => syncVramUi(e.target.value));
+  $("btnSaveVram").addEventListener("click", async () => {
+    const val = parseInt($("vramInput").value, 10);
+    const r = await apiPost("/api/settings", { vram_limit_gb: val });
+    if (r.status === 200) {
+      syncVramUi(r.data.vram_limit_gb);
+      $("vramNote").textContent = "已保存显存上限：" + r.data.vram_limit_gb + " GB";
+    } else {
+      $("vramNote").textContent = "保存失败：" + (r.data.message || r.status);
+    }
+  });
+
+  document.querySelectorAll(".sc-card").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const mode = btn.getAttribute("data-mode");
+      const vram = parseInt($("vramInput").value, 10) || 6;
+      appendLog("启动模式: " + mode + " (VRAM cap " + vram + " GB)");
+      const r = await apiPost("/api/route", { mode: mode, board_id: "selftest_demo", vram_limit_gb: vram });
+      if (r.status === 200 && r.data.job_id) {
+        activeJobId = r.data.job_id;
+        $("stageText").textContent = "运行中: " + activeJobId.slice(0, 8);
+      } else {
+        appendLog("启动失败: " + (r.data.message || r.status));
+      }
+    });
+  });
+
+  $("btnStop").addEventListener("click", async () => {
+    await apiPost("/api/stop", { job_id: activeJobId });
+    appendLog("已请求停止任务");
+  });
+
+  $("btnOpenEext").addEventListener("click", () => {
+    if (window.pywebview && window.pywebview.api && window.pywebview.api.openFolder) {
+      window.pywebview.api.openFolder(eextPath);
+    }
+  });
+  $("btnCopyEext").addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(eextPath); } catch (_) {}
+    if (window.pywebview && window.pywebview.api && window.pywebview.api.copyPath) {
+      window.pywebview.api.copyPath(eextPath);
+    }
+    appendLog("已复制扩展路径: " + eextPath);
+  });
+  $("btnRefreshEda").addEventListener("click", refreshEda);
+  $("btnCollapse").addEventListener("click", () => {
+    if (window.pywebview && window.pywebview.api && window.pywebview.api.collapse) {
+      window.pywebview.api.collapse();
+    }
+  });
+  $("btnPin").addEventListener("click", () => {
+    if (window.pywebview && window.pywebview.api && window.pywebview.api.toggleTopmost) {
+      window.pywebview.api.toggleTopmost();
+    }
+  });
+  $("btnCopyMcp").addEventListener("click", async () => {
+    const text = $("mcpSnippet").textContent || "";
+    try { await navigator.clipboard.writeText(text); } catch (_) {}
+    appendLog("已复制 MCP 配置 (" + $("mcpClient").value + ")");
+  });
+
+
+  // ---- v2.4.2 Hand-drawn Guide Corridors ----
+  let guidePolylines = [];   // array of arrays of [0..1, 0..1] normalized canvas coords
+  let currentPolyline = null;
+  let guideScope = "all";
+  let guideStrength = 1.5;
+  let guideMatches = [];
+  let guideDoc = null;
+
+  function canvasPoint(ev) {
+    const c = $("guideCanvas");
+    const rect = c.getBoundingClientRect();
+    return [
+      Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width)),
+      Math.max(0, Math.min(1, 1 - (ev.clientY - rect.top) / rect.height))
+    ];
+  }
+  function drawGuideCanvas() {
+    const c = $("guideCanvas");
+    const ctx = c.getContext("2d");
+    ctx.clearRect(0, 0, c.width, c.height);
+    ctx.strokeStyle = "rgba(128,140,160,.25)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(0, 0, c.width, c.height);
+    ctx.strokeStyle = "#1D4ED8";
+    ctx.lineWidth = 2;
+    for (const pl of guidePolylines) {
+      if (pl.length < 2) continue;
+      ctx.beginPath();
+      pl.forEach((p, i) => {
+        const x = p[0] * c.width, y = (1 - p[1]) * c.height;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    }
+    if (currentPolyline && currentPolyline.length >= 2) {
+      ctx.strokeStyle = "#F59E0B";
+      ctx.beginPath();
+      currentPolyline.forEach((p, i) => {
+        const x = p[0] * c.width, y = (1 - p[1]) * c.height;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    }
+  }
+  function finishGuidePolyline() {
+    if (currentPolyline && currentPolyline.length >= 2) {
+      guidePolylines.push(currentPolyline);
+    }
+    currentPolyline = null;
+    drawGuideCanvas();
+  }
+  function buildGuideDocument() {
+    const corridors = guidePolylines.map((pl, i) => ({
+      id: "GUI_G" + (i + 1),
+      source_refdes: "",
+      net_filter: "*",
+      exclude_nets: [],
+      polyline_mm: pl.map(p => [Number((p[0] * 220).toFixed(2)), Number((p[1] * 140).toFixed(2))]),
+      strength: guideStrength,
+      release_radius_mm: 2.0,
+      lane_spacing_mul: 1.0,
+      auto_match_max_angle_deg: 80,
+      min_manhattan_mm: 2.0
+    }));
+    return {
+      version: "1.0",
+      scope: guideScope,
+      overwrite_guided_nets: guideScope === "guided_only",
+      unguided_corridor_reserve: 0.35,
+      selected_nets: [],
+      corridors: corridors
+    };
+  }
+  function renderGuideMatches(doc) {
+    const box = $("guideMatches");
+    box.innerHTML = "";
+    guideMatches = [];
+    (doc.corridors || []).forEach((c, ci) => {
+      const hits = (c.matched_nets || []);
+      hits.forEach((h, hi) => {
+        const key = ci + ":" + hi;
+        guideMatches.push({ corridor_idx: ci, net: h.net, lane_offset_mil: h.lane_offset_mil, enabled: true });
+        const label = document.createElement("label");
+        const cb = document.createElement("input");
+        cb.type = "checkbox"; cb.checked = true;
+        cb.addEventListener("change", () => {
+          const m = guideMatches.find(x => x.key === key);
+          if (m) m.enabled = cb.checked;
+        });
+        label.appendChild(cb);
+        label.appendChild(document.createTextNode(
+          "G" + (ci + 1) + " → " + h.net + " (车道 " + Number(h.lane_offset_mil || 0).toFixed(1) + " mil, 贴合 " + Number(h.score || 0).toFixed(1) + ")"
+        ));
+        box.appendChild(label);
+      });
+    });
+    if (!guideMatches.length) {
+      box.innerHTML = '<div class="muted">无匹配网络；绘制折线后点击「预览匹配网络」。</div>';
+    }
+  }
+  $("guideCanvas").addEventListener("pointerdown", (ev) => {
+    if (!guideDrawing) return;
+    if (ev.button === 2) { finishGuidePolyline(); return; }
+    if (ev.button !== 0) return;
+    currentPolyline = [canvasPoint(ev)];
+    $("guideCanvas").setPointerCapture(ev.pointerId);
+  });
+  $("guideCanvas").addEventListener("pointermove", (ev) => {
+    if (!currentPolyline) return;
+    currentPolyline.push(canvasPoint(ev));
+    drawGuideCanvas();
+  });
+  $("guideCanvas").addEventListener("pointerup", () => {});
+  $("guideCanvas").addEventListener("dblclick", finishGuidePolyline);
+  $("guideCanvas").addEventListener("contextmenu", (ev) => { ev.preventDefault(); finishGuidePolyline(); });
+  let guideDrawing = true;
+  $("btnDrawGuide").addEventListener("click", () => {
+    guideDrawing = true;
+    $("btnDrawGuide").classList.add("active");
+  });
+  $("btnClearGuides").addEventListener("click", () => {
+    guidePolylines = []; currentPolyline = null; guideMatches = [];
+    $("guideMatches").innerHTML = "";
+    drawGuideCanvas();
+  });
+  document.querySelectorAll("[data-scope]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      guideScope = btn.getAttribute("data-scope");
+      document.querySelectorAll("[data-scope]").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+    });
+  });
+  $("guideStrength").addEventListener("input", (e) => {
+    guideStrength = Number(e.target.value);
+    $("guideStrengthVal").textContent = guideStrength.toFixed(1);
+  });
+  $("btnGuidePreview").addEventListener("click", async () => {
+    finishGuidePolyline();
+    guideDoc = buildGuideDocument();
+    const r = await apiPost("/api/guide/preview", { guides: guideDoc, guide_scope: guideScope });
+    if (r.data && r.data.corridors) {
+      renderGuideMatches(r.data);
+      appendLog("引导预览: " + (r.data.matched_net_count || 0) + " 匹配（本地板卡匹配由后端预览接口实时返回）");
+    } else {
+      appendLog("引导预览失败: " + (r.data.message || r.status));
+    }
+  });
+  $("btnRunGuides").addEventListener("click", async () => {
+    finishGuidePolyline();
+    guideDoc = buildGuideDocument();
+    const enabledNets = guideMatches.filter(m => m.enabled).map(m => m.net);
+    const selected = enabledNets.length ? enabledNets : [];
+    const body = {
+      guides: guideDoc,
+      guide_scope: guideScope,
+      selected_nets: selected,
+      keep_manual_routes: true,
+      mode: "LocalFillLocked",
+      vram_limit_gb: parseInt($("vramInput").value, 10) || 6
+    };
+    appendLog("引导布线: scope=" + guideScope + " strength=" + guideStrength + " selected=" + selected.length);
+    const r = await apiPost("/api/route", body);
+    if (r.status === 200 && r.data.job_id) {
+      activeJobId = r.data.job_id;
+      $("stageText").textContent = "引导布线中: " + activeJobId.slice(0, 8);
+    } else {
+      appendLog("引导启动失败: " + (r.data.message || r.status));
+    }
+  });
+
+  // ---- v2.4.2 Dual-state Issue Pack / GitHub Device Flow ----
+  let ghAuthenticated = false;
+  let ghLogin = "";
+  let devicePollTimer = null;
+
+  async function refreshGithubStatus() {
+    try {
+      const s = await apiGet("/api/github/status");
+      ghAuthenticated = !!s.authenticated;
+      ghLogin = s.login || "";
+      $("ghAuthBadge").textContent = ghAuthenticated ? "已登录" : "未登录";
+      $("ghUserLine").textContent = ghAuthenticated
+        ? ("GitHub: " + ghLogin + " · Secret Gist 承载")
+        : "离线模式：本地生成匿名脱敏反馈包";
+      $("btnGhLogin").style.display = ghAuthenticated ? "none" : "";
+      $("btnGhLogout").style.display = ghAuthenticated ? "" : "none";
+      $("btnIssueMain").textContent = ghAuthenticated ? "一键反馈至 GitHub" : "生成本地反馈包";
+      $("btnIssueLocal").style.display = ghAuthenticated ? "" : "none";
+    } catch (_) {}
+  }
+  function showIssueSummary(html) {
+    const box = $("issueSummary");
+    box.style.display = "block";
+    box.innerHTML = html;
+    try { navigator.clipboard.writeText(box.textContent); } catch (_) {}
+  }
+  async function packIssueLocal() {
+    const r = await apiPost("/api/issue/pack", {
+      anonymize: $("chkAnonBoard").checked,
+      board_path: "",
+      mode: guideScope
+    });
+    if (r.status === 200 && r.data.ok) {
+      const files = (r.data.files || []).join(", ");
+      showIssueSummary("本地反馈包已生成：" + r.data.zip_path + "\n6 件套：" + files + "\n摘要已自动复制");
+      appendLog("已生成离线反馈包: " + r.data.zip_path);
+    } else {
+      showIssueSummary("打包失败：" + (r.data.message || r.status));
+    }
+  }
+  async function submitIssueGithub() {
+    const r = await apiPost("/api/issue/submit", {
+      title: "GPURouter v2.4.2 feedback",
+      mode: guideScope
+    });
+    if (r.status === 200 && r.data.ok) {
+      const url = r.data.issue_url || "";
+      const gist = r.data.gist_url || "";
+      showIssueSummary('已提交 Issue：<a href="' + url + '" target="_blank">' + url + '</a>\nSecret Gist：' + gist);
+      appendLog("Issue 已提交: " + url);
+    } else {
+      showIssueSummary("提交失败：" + (r.data.message || r.status));
+    }
+  }
+  $("btnIssueMain").addEventListener("click", async () => {
+    if (ghAuthenticated) await submitIssueGithub(); else await packIssueLocal();
+  });
+  $("btnIssueLocal").addEventListener("click", packIssueLocal);
+  $("btnIssueTop").addEventListener("click", () => {
+    $("issueCard").scrollIntoView({ behavior: "smooth", block: "center" });
+    if (ghAuthenticated) submitIssueGithub(); else packIssueLocal();
+  });
+  $("btnGhLogout").addEventListener("click", async () => {
+    await apiPost("/api/github/logout", {});
+    await refreshGithubStatus();
+    showIssueSummary("已注销 GitHub 登录");
+  });
+  $("btnGhLogin").addEventListener("click", async () => {
+    const r = await apiPost("/api/github/device-start", {});
+    if (r.status !== 200 || !r.data.device_code) {
+      showIssueSummary("设备码获取失败：" + (r.data.message || r.status));
+      return;
+    }
+    $("ghUserCode").textContent = r.data.user_code || "--------";
+    $("ghPollStatus").textContent = "等待授权...";
+    $("ghModal").classList.add("show");
+    if (devicePollTimer) clearInterval(devicePollTimer);
+    devicePollTimer = setInterval(async () => {
+      const p = await apiPost("/api/github/device-poll", { device_code: r.data.device_code });
+      if (p.data.state === "authorized") {
+        clearInterval(devicePollTimer); devicePollTimer = null;
+        $("ghModal").classList.remove("show");
+        await refreshGithubStatus();
+        showIssueSummary("GitHub 登录成功：" + (p.data.login || ""));
+      } else if (p.data.state === "error") {
+        clearInterval(devicePollTimer); devicePollTimer = null;
+        $("ghPollStatus").textContent = "错误：" + (p.data.message || "");
+      } else {
+        $("ghPollStatus").textContent = "等待授权...";
+      }
+    }, Math.max(3000, (r.data.interval || 5) * 1000));
+  });
+  $("btnCopyCode").addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText($("ghUserCode").textContent); } catch (_) {}
+  });
+  $("btnOpenDevice").addEventListener("click", () => {
+    try { window.open("https://github.com/login/device", "_blank"); } catch (_) {}
+  });
+  $("btnCloseGhModal").addEventListener("click", () => {
+    $("ghModal").classList.remove("show");
+    if (devicePollTimer) { clearInterval(devicePollTimer); devicePollTimer = null; }
+  });
+  refreshGithubStatus();
+  drawGuideCanvas();
+
+  loadInitial();
+  startSse();
+  setInterval(refreshTelemetry, 2000);
+  setInterval(refreshEda, 2500);
+})();
+</script>
+<div class="modal-back" id="ghModal">
+  <div class="modal">
+    <div class="card-title"><span>GitHub 设备码登录</span><span class="badge">Device Flow</span></div>
+    <div class="muted">打开 <a href="https://github.com/login/device" target="_blank">https://github.com/login/device</a> 并输入：</div>
+    <div class="code-big" id="ghUserCode">--------</div>
+    <div class="row">
+      <button id="btnCopyCode" class="primary" style="flex:1;">复制设备码</button>
+      <button id="btnOpenDevice" style="flex:1;">打开登录页</button>
+    </div>
+    <div class="muted" id="ghPollStatus" style="margin-top:6px;">等待授权...</div>
+    <div class="row" style="margin-top:6px;"><button id="btnCloseGhModal" style="flex:1;">关闭</button></div>
+  </div>
+</div>
+
+</html>

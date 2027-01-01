@@ -1,0 +1,8 @@
+[package]
+name = "gpurouter-cuda"
+version = "2.4.2"
+edition = "2021"
+license = "LicenseRef-MITNC-1.0"
+description = "Zero-dependency pure-Rust CUDA Driver / NVML FFI and embedded PTX kernel launcher for GPURouter v2.4.2 (MITNC-1.0)."
+
+[dependencies]

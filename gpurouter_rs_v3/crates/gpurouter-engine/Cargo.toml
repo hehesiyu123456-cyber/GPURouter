@@ -1,0 +1,11 @@
+[package]
+name = "gpurouter-engine"
+version = "2.4.2"
+edition = "2021"
+license = "LicenseRef-MITNC-1.0"
+description = "Pure-Rust GPU-accelerated PCB routing solver pipeline using embedded PTX kernels and in-process ExactDRC (MITNC-1.0)."
+
+[dependencies]
+gpurouter-core = { path = "../gpurouter-core" }
+gpurouter-cuda = { path = "../gpurouter-cuda" }
+gpurouter-drc = { path = "../gpurouter-drc" }

@@ -1,0 +1,12 @@
+[package]
+name = "gpurouter-core"
+version = "2.4.2"
+edition = "2021"
+license = "LicenseRef-MITNC-1.0"
+description = "Zero-dependency pure-CPU Specctra DSN/SES, EasyEDA JSON, IR, constraints and license guard core (MITNC-1.0)."
+
+[lib]
+name = "gpurouter_core"
+path = "src/lib.rs"
+
+[dependencies]

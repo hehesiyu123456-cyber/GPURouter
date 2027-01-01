@@ -1,0 +1,12 @@
+[package]
+name = "gpurouter-webview"
+version = "2.4.2"
+edition = "2021"
+description = "Zero-dependency pure-Rust native Win32 WebView2 sidebar host for GPURouter"
+license = "LicenseRef-MITNC-1.0"
+
+[lib]
+name = "gpurouter_webview"
+path = "src/lib.rs"
+
+[dependencies]

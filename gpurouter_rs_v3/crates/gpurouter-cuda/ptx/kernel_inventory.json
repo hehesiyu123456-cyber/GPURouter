@@ -1,0 +1,79 @@
+{
+  "nvrtc_version": "12.9",
+  "arch_option": "--gpu-architecture=compute_61",
+  "modules": [
+    {
+      "stem": "wavefront_core",
+      "origin": "crates/gpurouter-cuda/kernels/wavefront_core.cu",
+      "cu_file": "crates/gpurouter-cuda/kernels/wavefront_core.cu",
+      "ptx_file": "crates/gpurouter-cuda/ptx/wavefront_core.ptx",
+      "cu_bytes": 54235,
+      "cu_sha256": "413690b78f7012c16d828e8e9a9173c0086584e38ff4a18cc78b45a3c2f283b2",
+      "ptx_bytes": 194653,
+      "ptx_sha256": "13fc1cc2447e6d4d2e6ce57f91f6ee90dc07448532d05531052d1bac385f4e5b",
+      "options": [
+        "--gpu-architecture=compute_61"
+      ],
+      "warnings": "nvrtc: warning: Architectures prior to '<compute/sm>_75' are deprecated and may be removed in a future release",
+      "kernels": [
+        "fill_dist_kernel",
+        "wavefront_relax_step",
+        "wavefront_relax_resident",
+        "compact_run_blocks",
+        "backtrack_resident_kernel",
+        "scatter_add_i16_roi_cnts",
+        "scatter_add_i16_roi_const",
+        "fd_scatter_i16_const",
+        "fd_scatter_i16_cnts",
+        "fd_scatter2d_i16_const",
+        "fd_scatter2d_i16_cnts",
+        "fd_disk_counts",
+        "fd_disk_or_bits",
+        "init_batch_rois_kernel",
+        "seed_batch_sources_kernel",
+        "wavefront_relax_batch_resident",
+        "backtrack_batch_resident_kernel",
+        "batch_convergence_reduce",
+        "converge_probe",
+        "fill_two_roi",
+        "wf_seed_queue",
+        "wf_queue_persistent"
+      ]
+    },
+    {
+      "stem": "wavefront_dir_v22",
+      "origin": "crates/gpurouter-cuda/kernels/wavefront_dir_v22.cu",
+      "cu_file": "crates/gpurouter-cuda/kernels/wavefront_dir_v22.cu",
+      "ptx_file": "crates/gpurouter-cuda/ptx/wavefront_dir_v22.ptx",
+      "cu_bytes": 9142,
+      "cu_sha256": "155b0508037293d77ac544b3c927793cb58866d9328654c647b89d96d3ef55a8",
+      "ptx_bytes": 93859,
+      "ptx_sha256": "18a9cd83c9b72fc804f2eed20c8dca7783b65c5964359f961b5dc928a2756895",
+      "options": [
+        "--gpu-architecture=compute_61"
+      ],
+      "warnings": "nvrtc: warning: Architectures prior to '<compute/sm>_75' are deprecated and may be removed in a future release",
+      "kernels": [
+        "wavefront_relax_resident_dir"
+      ]
+    },
+    {
+      "stem": "wavefront_dir_v24",
+      "origin": "crates/gpurouter-cuda/kernels/wavefront_dir_v24.cu",
+      "cu_file": "crates/gpurouter-cuda/kernels/wavefront_dir_v24.cu",
+      "ptx_file": "crates/gpurouter-cuda/ptx/wavefront_dir_v24.ptx",
+      "cu_bytes": 8822,
+      "cu_sha256": "ca3d6adbf3ac49e0db9fabe8b53c8e083194151d88711b2303d0926c56fc21c9",
+      "ptx_bytes": 48402,
+      "ptx_sha256": "60decd955ade008e7c76b7220576cc2be973d8c47f5f2f1a787d1d8e4984d39e",
+      "options": [
+        "--gpu-architecture=compute_61"
+      ],
+      "warnings": "nvrtc: warning: Architectures prior to '<compute/sm>_75' are deprecated and may be removed in a future release",
+      "kernels": [
+        "v24_wavefront_relax_dir"
+      ]
+    }
+  ],
+  "total_kernels": 24
+}
